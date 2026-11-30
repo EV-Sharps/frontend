@@ -309,9 +309,33 @@ test('season matches Analysis July rollover and calendar presets survive DST', (
   assert.equal(presetRange('season', data, new Date('2027-07-01T16:00:00Z')).available, false);
 });
 
-test('presets never silently clip missing dates or relabel a partial report as a full season', () => {
+test('SZN uses available current-season dates and marks partial coverage', () => {
   const data = report(), now = new Date('2026-10-12T12:00:00Z');
-  assert.deepEqual(presetRange('season', data, now), { start: '2026-07-01', end: '2026-10-11', available: false });
+  assert.deepEqual(presetRange('season', data, now), { start: '2026-09-28', end: '2026-10-04', available: true, partial: true });
+  const range = presetRange('season', data, now);
+  assert.equal(buildView(data, { ...filters, ...range }).total.profit_units, 9);
+});
+
+test('SZN remains usable when a full-season report is missing the latest results', () => {
+  for (const sport of ['nba', 'nhl', 'nfl']) {
+    const data = { ...report(), sport, window: { start: '2026-07-01', end: '2026-11-28' } };
+    const now = new Date('2026-11-30T17:00:00Z');
+    assert.deepEqual(presetRange('season', data, now), { start: '2026-07-01', end: '2026-11-28', available: true, partial: true });
+    data.window.end = '2026-11-29';
+    assert.deepEqual(presetRange('season', data, now), { start: '2026-07-01', end: '2026-11-29', available: true });
+  }
+});
+
+test('SZN excludes previous-season and incomplete current-day results', () => {
+  const data = report(); data.window = { start: '2026-06-01', end: '2026-07-04' };
+  assert.deepEqual(presetRange('season', data, new Date('2026-07-04T16:00:00Z')),
+    { start: '2026-07-01', end: '2026-07-03', available: true });
+  data.window.end = '2026-06-30';
+  assert.equal(presetRange('season', data, new Date('2026-07-04T16:00:00Z')).available, false);
+});
+
+test('Yesterday and L7 retain their calendar dates when the report is behind', () => {
+  const data = report(), now = new Date('2026-10-12T12:00:00Z');
   assert.deepEqual(presetRange('yesterday', data, now), { start: '2026-10-11', end: '2026-10-11', available: false });
   assert.deepEqual(presetRange('l7', data, now), { start: '2026-10-05', end: '2026-10-11', available: false });
 });

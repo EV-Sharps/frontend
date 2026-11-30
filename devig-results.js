@@ -418,6 +418,13 @@
       season: { start: seasonStart, end }, published: { start: data.window.start, end: data.window.end } };
     const range = ranges[preset];
     if (!range) return null;
+    if (preset === 'season') {
+      // Keep SZN usable while publication lags, without borrowing another season.
+      const start = range.start < data.window.start ? data.window.start : range.start;
+      const end = range.end > data.window.end ? data.window.end : range.end;
+      if (start <= end) return { start, end, available: true,
+        ...(start !== range.start || end !== range.end ? { partial: true } : {}) };
+    }
     return { ...range, available: range.start <= range.end && range.start >= data.window.start && range.end <= data.window.end };
   }
   function configDescription(c = {}, sport = 'nhl', priceSource = 'archive') {
@@ -815,6 +822,7 @@
     render();
   }
   function filterError(f) {
+    if ($('date-preset').value === 'season' && !presetRange('season', report).available) return 'No published results are available for the current season yet.';
     if (!validDate(f.start) || !validDate(f.end) || f.start > f.end) return 'Choose a valid date range with From on or before Through.';
     if (f.start < report.window.start || f.end > report.window.end) return `The requested dates (${f.start} through ${f.end}) are not fully available. The published ${sport.toUpperCase()} report covers ${report.window.start} through ${report.window.end}. Choose Published window or dates inside that window.`;
     if (!$('min-settled').checkValidity()) return 'Minimum settled must be a whole number from 1 to 1,000,000.';
@@ -879,7 +887,9 @@
     if (!report) return;
     renderStaking();
     const f = filters(), error = filterError(f);
-    notice('filter-status', error);
+    const season = $('date-preset').value === 'season' ? presetRange('season', report) : null;
+    notice('filter-status', error || (season?.partial
+      ? `Showing available SZN results: ${f.start} through ${f.end}. The report does not cover the full season to date.` : ''));
     $('export').disabled = Boolean(error);
     $('best-performers').disabled = Boolean(error);
     if (error) {

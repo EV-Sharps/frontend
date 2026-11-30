@@ -425,7 +425,7 @@ try:
             assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), f'NFL overflow at {width}px'
         page.set_viewport_size(dict(width=1440, height=1100))
 
-        # Never call a clipped date window a full season or silently change a custom range.
+        # Custom dates remain exact; SZN shows the available season with a coverage note.
         state['payload'] = dict(nfl, window=dict(start='2026-10-05', end='2026-10-11'),
                                 cells=[row for row in nfl['cells'] if row['date'] >= '2026-10-05'])
         page.locator('#refresh').click()
@@ -434,8 +434,11 @@ try:
         expect(page.locator('#summary-roi')).to_have_text('-')
         expect(page.locator('#export')).to_be_disabled()
         page.select_option('#date-preset', 'season')
-        expect(page.locator('#filter-status')).to_contain_text('2026-07-01 through 2026-10-11')
-        expect(page.locator('#date-start')).to_have_value('2026-07-01')
+        expect(page.locator('#filter-status')).to_contain_text('Showing available SZN results: 2026-10-05 through 2026-10-11')
+        expect(page.locator('#date-preset')).to_have_value('season')
+        expect(page.locator('#date-start')).to_have_value('2026-10-05')
+        expect(page.locator('#summary-profit')).to_have_text('+8.00u')
+        expect(page.locator('#export')).to_be_enabled()
         page.select_option('#date-preset', 'published')
         expect(page.locator('#summary-profit')).to_have_text('+8.00u')
 

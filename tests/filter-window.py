@@ -220,7 +220,7 @@ def check_page(browser, origin, page_name, width, full=False):
     if full:
         if control(page, "fb-liquidity-enabled").count():
             check_liquidity(page)
-        if control(page, "fb-hitrate-enabled").count():
+        if page_name in ['nhl', 'atgs', 'atgs2', 'fgs']:
             check_nhl(page)
         elif control(page, "fb-pitcherstat-enabled").count():
             check_mlb(page)

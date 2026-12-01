@@ -134,13 +134,11 @@ test('a sportsbook candidate is left out of its own independent comparison', () 
     close(result.medianProbability, implied(2000));
 });
 
-test('sparse markets and exchange quotes cannot supply three independent sportsbook peers', () => {
+test('exchange quotes alone cannot supply a sportsbook comparison', () => {
     const context = load({ DEVIG: 'nv', WEIGHT: '1' });
     for (const bookOdds of [
         { nv: '-153' },
-        { fd: '3000', nv: '-153' },
-        { fd: '3000', dk: '2000', nv: '-153' },
-        { fd: '3000', dk: '2000', nv: '-153', px: '3000', kal: '3000', poly: '3000' },
+        { nv: '-153', px: '3000', kal: '3000', poly: '3000' },
     ]) {
         assert.equal(context.getExtremeMarketDisagreement(longshot({}, { bookOdds })), null, JSON.stringify(bookOdds));
     }
@@ -148,7 +146,7 @@ test('sparse markets and exchange quotes cannot supply three independent sportsb
 
 test('Hard Rock regional quotes count as one independent peer', () => {
     const context = load({ DEVIG: 'nv', WEIGHT: '1' });
-    const row = longshot({}, { bookOdds: { hr: '2000', hr_az: '2200', hr_oh: '2400', nv: '-153' } });
+    const row = longshot({}, { bookOdds: { hr: '2000', hr_az: '2200', hr_oh: '2400', nv: '200' } });
     assert.equal(context.getExtremeMarketDisagreement(row), null);
     row.bookOdds.fd = '3000';
     assert.equal(context.getExtremeMarketDisagreement(row), null, 'Three HR variants plus FD are only two peers');
@@ -181,7 +179,7 @@ test('missing under quotes are never inferred from their over side', () => {
     const context = load({ DEVIG: 'nv', WEIGHT: '1' });
     const row = longshot({}, { under: true, bookOdds: { fd: '-10000/3000', dk: '-5000/2000', b365: '-3000/1000', nv: '125' } });
     assert.equal(context.getExtremeMarketDisagreement(row), null, 'Missing candidate under must not be complemented');
-    row.bookOdds.nv = '125/-153';
+    row.bookOdds.nv = '125/200';
     row.bookOdds.b365 = '-3000';
     assert.equal(context.getExtremeMarketDisagreement(row), null, 'Missing peer under must not supply the third quote');
 });
@@ -195,14 +193,14 @@ test('malformed and non-American quote tokens cannot flag a row', () => {
         assert.equal(context.getExtremeMarketDisagreement(longshot({ nv: price })).book, 'nv', String(price));
     }
     for (const price of ['-', '', '1000oops', 99, null]) {
-        assert.equal(context.getExtremeMarketDisagreement(longshot({ b365: price })), null, `Invalid peer ${price}`);
+        assert.equal(context.getExtremeMarketDisagreement(longshot({ b365: price, nv: '200' })), null, `Invalid peer ${price}`);
     }
 });
 
 test('comparison is isolated to the exact row and does not pool different thresholds or props', () => {
     const context = load({ DEVIG: 'nv', WEIGHT: '1' });
     const good = longshot({ nv: '2200/-5000' }, { handicap: 6.5 });
-    const sparse = longshot({}, { bookOdds: { fd: '3000', dk: '2000', nv: '-153' } });
+    const sparse = longshot({}, { bookOdds: { fd: '3000', dk: '2000', nv: '200' } });
     context.RES = { data: [longshot(), good, { ...good, prop: 'pts', handicap: 35.5, bookOdds: { b365: '2000' } }] };
     assert.equal(context.getExtremeMarketDisagreement(sparse), null);
     assert.equal(context.getExtremeMarketDisagreement(good), null);
@@ -245,4 +243,79 @@ test('the pipeline counting bypass skips only market disagreements and still res
     context.setConfig({ position: { enabled: true, value: 'SG' } });
     assert.equal(context.passesFilterBuilder(row, { skipMarketDisagreements: true }), true);
     assert.equal(context.passesFilterBuilder(row), false);
+});
+
+test('screenshot alternate lines are hidden even with only one or two sportsbooks', () => {
+    for (const [player, bookOdds, book] of [
+        ['Tari Eason Novig', { fd: '4000', nv: '-104', px: '-25000' }, 'nv'],
+        ['Tari Eason ProphetX', { fd: '4000', nv: '-104', px: '-25000' }, 'px'],
+        ['Aaron Nesmith', { hr: '6000', px: '130' }, 'px'],
+        ['Scottie Barnes', { fn: '2500', hr: '4000', px: '-25000' }, 'px'],
+        ['Kevin Durant', { fd: '5000', dk: '2400', px: '-190' }, 'px'],
+    ]) {
+        const context = load({ DEVIG: book, WEIGHT: '1' });
+        const row = longshot({}, { player, bookOdds, ev: 1908.4 });
+        const before = JSON.stringify(row);
+        const result = context.getExtremeMarketDisagreement(row);
+        assert.equal(result.book, book, player);
+        assert.ok(result.peerCount >= 1 && result.peerCount <= 2, player);
+        assert.equal(context.passesFilterBuilder(row), false, player);
+        context.setConfig({ marketDisagreements: { enabled: true } });
+        assert.equal(context.passesFilterBuilder(row), true, 'The existing override reveals sparse disagreements');
+        assert.equal(JSON.stringify(row), before, 'Prices and EV remain intact for inspection');
+    }
+});
+
+test('the sparse rule requires both a tenfold ratio and a 25-point gap, only for prediction markets', () => {
+    for (const book of ['nv', 'px', 'kal', 'poly']) {
+        const context = load({ DEVIG: book, WEIGHT: '1' });
+        for (const [sportsbook, prediction, hidden] of [
+            ['1900', '-100', true], // Exactly 10x.
+            ['1900', '101', false], // Below 10x despite a large absolute gap.
+            ['9900', '300', false], // 25x, but only a 24-point gap.
+            ['9900', '280', true],
+            ['4000', '3000', false], // Ordinary longshot differences.
+            ['4000', '6000', false], // A better exchange offer is not a short reference outlier.
+            ['150', '-120', false],
+        ]) {
+            const row = longshot({}, { bookOdds: { fd: sportsbook, [book]: prediction } });
+            assert.equal(!!context.getExtremeMarketDisagreement(row), hidden, `${book}: ${sportsbook} vs ${prediction}`);
+        }
+    }
+    const context = load({ DEVIG: 'circa', WEIGHT: '1' });
+    assert.equal(context.getExtremeMarketDisagreement(longshot({}, { bookOdds: { fd: '4000', circa: '-25000' } })), null,
+        'Sportsbook disagreements still need three independent peers');
+});
+
+test('sparse comparisons respect references, exclusions, weights and explicit sides', () => {
+    const context = load({ DEVIG: 'nv', WEIGHT: '1' });
+    const row = longshot({}, { bookOdds: { fd: '4000', nv: '-104' } });
+    assert.equal(context.getExtremeMarketDisagreement(row).book, 'nv');
+    context.DEVIG_EXCLUDED = ['nv'];
+    assert.equal(context.getExtremeMarketDisagreement(row), null);
+    context.DEVIG_EXCLUDED = [];
+    context.WEIGHT = '0';
+    assert.equal(context.getExtremeMarketDisagreement(row), null);
+    context.WEIGHT = '1';
+    context.DEVIG = 'fd';
+    assert.equal(context.getExtremeMarketDisagreement(row), null);
+    context.DEVIG = 'nv';
+    assert.equal(context.getExtremeMarketDisagreement({ ...row, under: true }), null);
+    const under = { ...row, under: true, bookOdds: { fd: '-10000/4000', nv: '3000/-104' } };
+    assert.equal(context.getExtremeMarketDisagreement(under).book, 'nv');
+    assert.equal(context.getExtremeMarketDisagreement({ ...under, under: false }), null);
+    assert.equal(context.getExtremeMarketDisagreement({ ...under, bookOdds: { fd: '-10000', nv: '3000/-104' } }), null);
+    context.VIG = '0';
+    assert.equal(context.getExtremeMarketDisagreement(row).book, 'nv', 'Raw comparisons use the same guard');
+});
+
+test('the sparse rule uses the sportsbook median and cannot count exchange agreement as confirmation', () => {
+    const context = load({ DEVIG: 'px', WEIGHT: '1' });
+    const row = longshot({}, { bookOdds: { fd: '4000', dk: '-110', px: '-104', nv: '-104', kal: '-104' } });
+    assert.equal(context.getExtremeMarketDisagreement(row), null, 'Conflicting sportsbook prices do not establish the extreme ratio');
+    row.bookOdds.dk = '3500';
+    assert.equal(context.getExtremeMarketDisagreement(row).peerCount, 2);
+    delete row.bookOdds.fd;
+    delete row.bookOdds.dk;
+    assert.equal(context.getExtremeMarketDisagreement(row), null);
 });

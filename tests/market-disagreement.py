@@ -223,6 +223,33 @@ class MarketDisagreementTests(unittest.TestCase):
                 self.expect_names(ALL_NAMES)
                 self.assertEqual(self.page.evaluate('FB_MARKET_DISAGREEMENT_COUNT'), 0)
 
+    def test_sparse_prediction_quotes_on_table_and_mobile(self):
+        for width, view in [(1440, 'compact'), (320, 'mobile')]:
+            with self.subTest(width=width, view=view):
+                self.open(width=width, view=view)
+                self.page.evaluate("""() => {
+                    const base = RES.data.find(row => row.player === 'normal points');
+                    RES.data = [
+                        ['tari eason', {fd:'4000', nv:'-104', px:'-25000'}],
+                        ['aaron nesmith', {hr:'6000', px:'130'}],
+                        ['normal points', base.bookOdds],
+                    ].map(([player, bookOdds]) => ({...structuredClone(base), player, bookOdds}));
+                    DEVIG=''; WEIGHT=''; REQUIRED=[]; DEVIG_EXCLUDED=[];
+                    updateRequiredDropdown();
+                    return changeFilter();
+                }""")
+                self.expect_names(['normal points'])
+                self.assertEqual(self.page.evaluate('FB_MARKET_DISAGREEMENT_COUNT'), 2)
+                self.menu()
+                expect(self.page.locator('#fb-market-disagreements-help')).to_contain_text('25-point gap')
+                expect(self.page.locator(STATUS)).to_have_text('2 matching rows hidden in the current selection.')
+                self.page.locator(CONTROL).check()
+                self.apply()
+                self.expect_names(['aaron nesmith', 'normal points', 'tari eason'])
+                self.assertEqual(self.page.evaluate("RES.data.find(row => row.player === 'tari eason').bookOdds.px"), '-25000')
+                self.clear()
+                self.expect_names(['normal points'])
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

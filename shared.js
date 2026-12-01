@@ -6935,6 +6935,7 @@ let FB_MARKET_DISAGREEMENT_COUNT = 0;
 // Only compare actual quotes on this row's market and side. Never infer an Under
 // from a one-sided Over, or count regional Hard Rock feeds as separate books.
 const MARKET_CONSENSUS_BOOKS = new Set(["circa", "pn", "fd", "dk", "b365", "espn", "mgm", "bol", "fn", "hr", "hr_az", "hr_oh", "bv", "cz", "fl", "br", "kambi", "re"]);
+const MARKET_PREDICTION_BOOKS = new Set(["nv", "px", "kal", "poly"]);
 
 function marketQuoteProbability(value, under) {
 	if (typeof value !== 'string' && typeof value !== 'number') return null;
@@ -6968,7 +6969,7 @@ function getExtremeMarketDisagreement(row) {
 		if (!peers.has(key)) peers.set(key, []);
 		peers.get(key).push(p);
 	}
-	if (peers.size < 3) return null;
+	if (!peers.size) return null;
 	const consensus = [...peers].map(([book, prices]) => [book, marketMedian(prices)]);
 	const excluded = typeof DEVIG_EXCLUDED !== 'undefined' ? DEVIG_EXCLUDED : [];
 	const selection = typeof DEVIG !== 'undefined' ? String(DEVIG || '') : '';
@@ -6994,9 +6995,16 @@ function getExtremeMarketDisagreement(row) {
 	for (const [book, probability] of entries) {
 		if (!contributing.has(book) || probability <= 0.15) continue;
 		const others = consensus.filter(([key]) => key !== family(book)).map(([, p]) => p);
-		if (others.length < 3) continue;
+		if (!others.length) continue;
 		const medianProbability = marketMedian(others);
-		if (probability > 3 * medianProbability && probability - medianProbability >= 0.15) {
+		// Sparse alternate lines often have just one sportsbook plus exchange asks.
+		// Require a much larger disagreement there, and never use another exchange
+		// as confirmation. A quote can be real without being a useful fair-price signal.
+		const sparsePrediction = MARKET_PREDICTION_BOOKS.has(book)
+			&& probability >= 10 * medianProbability && probability - medianProbability >= 0.25;
+		const consensusDisagreement = others.length >= 3
+			&& probability > 3 * medianProbability && probability - medianProbability >= 0.15;
+		if (sparsePrediction || consensusDisagreement) {
 			return { book, probability, medianProbability, peerCount: others.length };
 		}
 	}
@@ -7111,14 +7119,33 @@ const FB_FIELDS = {
 	ttoi:        { enabled: "fb-ttoi-enabled", min: "fb-ttoi-min" },
 };
 
-const NHL_HIT_RATE_WINDOWS = { szn: 'Season', L5: 'Last 5', L10: 'Last 10', L20: 'Last 20', lyr: 'Last year', career: 'Career' };
+const HIT_RATE_WINDOWS = { szn: 'Season', L5: 'Last 5', L10: 'Last 10', L20: 'Last 20', lyr: 'Last year', career: 'Career', bvt: 'vs Opponent' };
+
+function getHitRateFilterWindows() {
+	// First basket reuses the NBA page's markup but has no hit-rate columns or trends.
+	if (PAGE === 'fb') return [];
+	const windows = new Set();
+	for (const [field, period] of [['hitRate', 'szn'], ['hitRateLYR', 'lyr'], ['hitRateCareer', 'career']]) {
+		if (document.getElementById(`custom_${field}`)) windows.add(period);
+	}
+	for (const period of Object.keys(HIT_RATE_WINDOWS)) {
+		if (document.getElementById(`custom_hitRates_${period}`)) windows.add(period);
+	}
+	// These prop pages also show recent hit rates in cards, beyond their table columns.
+	if (['nhl', 'atgs', 'atgs2', 'fgs', 'nba', 'pts', 'threes', 'mlb', 'nfl', 'tds', 'tds2', 'ftd', 'strikeouts', 'wnba', 'dingers', 'dingers2', 'charts'].includes(PAGE)) {
+		['szn', 'L5', 'L10', 'L20', 'lyr'].forEach(period => windows.add(period));
+	}
+	if (['nhl', 'atgs', 'atgs2', 'fgs'].includes(PAGE)) windows.add('career');
+	document.querySelectorAll('#fb-homerrate-window option').forEach(option => windows.add(option.value));
+	return Object.keys(HIT_RATE_WINDOWS).filter(period => windows.has(period));
+}
 
 // Stat filters are multi-row (add as many field/cmp/value constraints as you want,
 // each with an X to remove it), so they're handled separately from the flat FB_FIELDS types.
 const FB_STAT_TYPES = {
 	pitcherStat: { enabledId: "fb-pitcherstat-enabled", rowsId: "fb-pitcherstat-rows", fields: () => PITCHER_STAT_FIELDS },
 	batterStat:  { enabledId: "fb-batterstat-enabled", rowsId: "fb-batterstat-rows", fields: () => BATTER_STAT_FIELDS },
-	hitRate:     { enabledId: "fb-hitrate-enabled", rowsId: "fb-hitrate-rows", fields: () => Object.keys(NHL_HIT_RATE_WINDOWS), labels: NHL_HIT_RATE_WINDOWS },
+	hitRate:     { enabledId: "fb-hitrate-enabled", rowsId: "fb-hitrate-rows", fields: getHitRateFilterWindows, labels: HIT_RATE_WINDOWS },
 };
 
 function isFootballTeamTotalPage() {
@@ -7179,8 +7206,9 @@ function initNbaFilterUI() {
 	menu.prepend(section);
 }
 
-function initNhlFilterUI() {
-	if (!["nhl", "atgs", "atgs2", "fgs"].includes(PAGE) || document.getElementById('fb-hitrate-enabled')) return;
+function initHitRateFilterUI() {
+	const periods = getHitRateFilterWindows();
+	if (!periods.length || document.getElementById('fb-hitrate-enabled')) return;
 	const menu = document.getElementById('filterbuilder-options');
 	if (!menu) return;
 	const section = document.createElement('div');
@@ -7188,7 +7216,26 @@ function initNhlFilterUI() {
 		<label><input type="checkbox" id="fb-hitrate-enabled"> Hit rate (%)</label>
 		<div id="fb-hitrate-rows"></div>
 		<button type="button" class="fb-add-btn">Add hit-rate rule</button>
-		<p class="fb-stat-hint">All hit-rate rules must match. Uses the row's Over or Under side; missing history does not match.</p>
+		<p class="fb-stat-hint">All hit-rate rules must match. Uses the row's Over or Under side; missing history does not match.</p>`;
+	section.addEventListener('click', event => event.stopPropagation());
+	const enabled = section.querySelector('#fb-hitrate-enabled');
+	const addRule = () => addStatFilterRow('hitRate', { field: periods[0], cmp: 'gte', value: '50' });
+	section.querySelector('.fb-add-btn').addEventListener('click', () => {
+		enabled.checked = true;
+		addRule();
+	});
+	enabled.addEventListener('change', () => {
+		if (enabled.checked && !document.getElementById('fb-hitrate-rows').children.length) addRule();
+	});
+	menu.prepend(section);
+}
+
+function initNhlFilterUI() {
+	if (!["nhl", "atgs", "atgs2", "fgs"].includes(PAGE) || document.getElementById('fb-position-enabled')) return;
+	const menu = document.getElementById('filterbuilder-options');
+	if (!menu) return;
+	const section = document.createElement('div');
+	section.innerHTML = `
 		<label><input type="checkbox" id="fb-position-enabled"> Position</label>
 		<div class="fb-subrow">
 			<select id="fb-position-value" aria-label="Player position">
@@ -7211,16 +7258,6 @@ function initNhlFilterUI() {
 				<input id="fb-ttoi-min" type="number" value="20" min="0" step="0.1" placeholder="Min">
 			</div>` : ''}<hr>`;
 	section.addEventListener('click', event => event.stopPropagation());
-	const enabled = section.querySelector('#fb-hitrate-enabled');
-	section.querySelector('.fb-add-btn').addEventListener('click', () => {
-		enabled.checked = true;
-		addStatFilterRow('hitRate', { field: 'szn', cmp: 'gte', value: '50' });
-	});
-	enabled.addEventListener('change', () => {
-		if (enabled.checked && !document.getElementById('fb-hitrate-rows').children.length) {
-			addStatFilterRow('hitRate', { field: 'szn', cmp: 'gte', value: '50' });
-		}
-	});
 	const separator = menu.querySelector('hr');
 	if (separator) separator.after(section);
 	else menu.prepend(section);
@@ -7258,7 +7295,7 @@ function initFilterBuilderWindow() {
 		<div class="fb-rule"><label class="fb-rule-toggle"><input type="checkbox" id="fb-hide-one-way-enabled" aria-describedby="fb-hide-one-way-help"> Hide over-only rows</label></div>
 		<p id="fb-hide-one-way-help" class="fb-stat-hint">Keep rows with an under price at any book, even if other books only offer the over.</p>
 		<div class="fb-rule"><label class="fb-rule-toggle"><input type="checkbox" id="fb-market-disagreements-enabled" aria-describedby="fb-market-disagreements-help fb-market-disagreements-status"> Show extreme market disagreements</label></div>
-		<p id="fb-market-disagreements-help" class="fb-stat-hint">Hidden by default: a devig price implies over 3&times; the median probability and at least 15 percentage points more, compared with 3+ other sportsbooks. Exchanges are excluded from the consensus.</p>
+		<p id="fb-market-disagreements-help" class="fb-stat-hint">Hidden by default: a contributing devig price implies over 3&times; the median probability and at least 15 percentage points more than 3+ other sportsbooks. Prediction-market prices are also hidden at 10&times; or more and a 25-point gap versus 1+ sportsbooks. Comparisons use the same line and side; exchanges are excluded from the sportsbook median.</p>
 		<p id="fb-market-disagreements-status" class="fb-stat-hint" role="status"></p>`;
 	if (liquidity) {
 		section('', 'fb-liquidity-section').appendChild(liquidity);
@@ -7500,8 +7537,13 @@ function matchesNbaLineup(row, selected) {
 	return selected === 'confirmed' ? confirmed : selected === 'unconfirmed' ? !confirmed : false;
 }
 
-function nhlFilterHitRate(row, window) {
-	const rate = row.hitRates?.[window];
+function filterHitRate(row, window) {
+	let rate = row.hitRates?.[window];
+	// Older football feeds derive recent card rates from game logs. Use the same
+	// calculation here, while retaining explicit empty history as unavailable.
+	if (rate == null && ['L5', 'L10', 'L20'].includes(window) && typeof cardHitRates === 'function') {
+		rate = cardHitRates(row)[window];
+	}
 	const validPercent = value => value !== null && Number.isFinite(value) && value >= 0 && value <= 100;
 	if (rate != null) {
 		const total = numFrom(rate.t);
@@ -7511,6 +7553,8 @@ function nhlFilterHitRate(row, window) {
 		const wins = numFrom(rate.w);
 		if (total > 0 && wins !== null && wins >= 0 && wins <= total) return 100 * wins / total;
 	}
+	// These pages display line-specific career history, not the legacy scalar.
+	if (window === 'career' && typeof PAGE !== 'undefined' && ['nba', 'pts', 'threes', 'outliers'].includes(PAGE)) return null;
 	const field = { szn: 'hitRate', lyr: 'hitRateLYR', career: 'hitRateCareer' }[window];
 	const percent = field ? numFrom(row[field]) : null;
 	if (!validPercent(percent)) return null;
@@ -7683,7 +7727,7 @@ function passesFilterBuilder(row, options = {}) {
 		for (const rule of (c.hitRate.rows || [])) {
 			const threshold = numFrom(rule.value);
 			if (!rule.field || threshold === null) continue;
-			const percent = nhlFilterHitRate(row, rule.field);
+			const percent = filterHitRate(row, rule.field);
 			if (percent === null || !(rule.cmp === 'lte' ? percent <= threshold : percent >= threshold)) return false;
 		}
 	}
@@ -7878,6 +7922,7 @@ function initFilterBuilderUI(createIfMissing = false) {
 	if (!dd || dd.dataset.filterBuilderInit) return;
 	dd.dataset.filterBuilderInit = "1";
 	initLiquidityFilterUI();
+	initHitRateFilterUI();
 	initNhlFilterUI();
 	initNbaFilterUI();
 	initPointsTeamTotalFilterUI();

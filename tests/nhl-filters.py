@@ -125,7 +125,7 @@ try:
             assert page.locator("#fb-position-value option").evaluate_all("options => options.map(option => option.value)") == ["C", "LW", "RW", "D", "G", "W", "F"]
             initial_prop = prop_state()
             rule()
-            assert page.locator(".fb-stat-field option").evaluate_all("options => options.map(option => option.value)") == ["szn", "L5", "L10", "L20", "lyr", "career"]
+            assert page.locator(".fb-stat-field option").evaluate_all("options => options.map(option => option.value)") == ["szn", "L5", "L10", "L20", "lyr", "career", "bvt"]
             assert names() == all_names, "Editing a rule must wait for Apply"
             assert prop_state() == initial_prop, "Filter editing changed the Prop selection"
             apply()

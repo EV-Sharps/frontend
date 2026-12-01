@@ -7295,7 +7295,11 @@ function initFilterBuilderWindow() {
 		<div class="fb-rule"><label class="fb-rule-toggle"><input type="checkbox" id="fb-hide-one-way-enabled" aria-describedby="fb-hide-one-way-help"> Hide over-only rows</label></div>
 		<p id="fb-hide-one-way-help" class="fb-stat-hint">Keep rows with an under price at any book, even if other books only offer the over.</p>
 		<div class="fb-rule"><label class="fb-rule-toggle"><input type="checkbox" id="fb-market-disagreements-enabled" aria-describedby="fb-market-disagreements-help fb-market-disagreements-status"> Show extreme market disagreements</label></div>
-		<p id="fb-market-disagreements-help" class="fb-stat-hint">Hidden by default: a contributing devig price implies over 3&times; the median probability and at least 15 percentage points more than 3+ other sportsbooks. Prediction-market prices are also hidden at 10&times; or more and a 25-point gap versus 1+ sportsbooks. Comparisons use the same line and side; exchanges are excluded from the sportsbook median.</p>
+		<p id="fb-market-disagreements-help" class="fb-stat-hint">Rows with prices far from other sportsbooks are hidden by default.</p>
+		<details id="fb-market-disagreements-details" class="fb-help-details">
+			<summary>How it works</summary>
+			<p class="fb-stat-hint">A row is hidden when a contributing devig price implies over 3&times; the median probability and at least 15 percentage points more than 3+ other sportsbooks. Prediction-market prices also trigger this at 10&times; or more and a 25-point gap versus 1+ sportsbooks. Comparisons use the same line and side; exchanges are excluded from the sportsbook median.</p>
+		</details>
 		<p id="fb-market-disagreements-status" class="fb-stat-hint" role="status"></p>`;
 	if (liquidity) {
 		section('', 'fb-liquidity-section').appendChild(liquidity);

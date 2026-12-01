@@ -168,10 +168,9 @@ class TableRefreshTests(unittest.TestCase):
         self.assertLessEqual(bounds['x'] + bounds['width'], footer['x'] + footer['width'] + 1)
         self.assertLessEqual(bounds['y'] + bounds['height'], footer['y'] + footer['height'] + 1)
         self.assertLessEqual(footer['y'] + footer['height'], 901)
-        if width > 600:
-            self.assertLessEqual(disclaimer['x'] + disclaimer['width'], bounds['x'] + 1)
-            self.assertLess(disclaimer['y'], bounds['y'] + bounds['height'])
-            self.assertLess(bounds['y'], disclaimer['y'] + disclaimer['height'])
+        self.assertLessEqual(disclaimer['x'] + disclaimer['width'], bounds['x'] + 1)
+        self.assertLess(disclaimer['y'], bounds['y'] + bounds['height'])
+        self.assertLess(bounds['y'], disclaimer['y'] + disclaimer['height'])
         self.assertTrue(controls.evaluate('el => el.scrollWidth <= el.clientWidth + 1'))
         self.assertTrue(self.page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'))
         self.assertTrue(controls.evaluate("el => !!el.closest('footer')"))

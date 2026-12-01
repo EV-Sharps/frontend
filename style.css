@@ -156,13 +156,22 @@ footer.has-table-refresh > p {
 }
 .table-refresh-controls :is(button, input):focus-visible { outline: 2px solid #a0cfff; outline-offset: 2px; }
 @media (max-width: 600px) {
-	footer.has-table-refresh { flex-wrap: wrap; gap: 2px; padding: 3px 6px; }
-	footer.has-table-refresh > p { flex-basis: 100%; line-height: 1.2; }
+	footer.has-table-refresh { flex-wrap: nowrap; gap: 8px; padding: 3px 6px; }
+	footer.has-table-refresh > p { flex: 1 1 0; text-align: left; line-height: 1.3; }
 	.table-refresh-controls {
-		gap: 6px;
+		position: relative;
+		gap: 5px;
 		font-size: 11px;
 	}
-	.table-refresh-status { min-width: 72px; }
+	/* Keep the countdown accessible without crowding the mobile footer. */
+	.table-refresh-status {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		min-width: 0;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
 }
 html, body {
 	margin: 0; padding: 0;
@@ -4605,6 +4614,11 @@ button#logout:hover {
 #filterbuilder-options.fb-window .fb-currency { flex: 0 0 auto; color: #8196ae; font-size: 11px; }
 #filterbuilder-options.fb-window .fb-amount-wrap input { min-height: 30px; padding: 4px 5px 4px 0; border: 0; background: transparent; }
 #filterbuilder-options.fb-window .fb-stat-hint { margin: 5px 0 0; color: #8ea4bc; font-size: 10px; line-height: 1.45; }
+#filterbuilder-options.fb-window .fb-help-details { margin-top: 3px; }
+#filterbuilder-options.fb-window .fb-help-details summary { width: fit-content; padding: 6px 0; color: #b9deff; font-size: 11px; cursor: pointer; }
+#filterbuilder-options.fb-window .fb-help-details summary:hover { color: #e7f4ff; }
+#filterbuilder-options.fb-window .fb-help-details summary:focus-visible { outline: 2px solid #8ac6ff; outline-offset: 2px; border-radius: 2px; }
+#filterbuilder-options.fb-window .fb-help-details .fb-stat-hint { margin: 0 0 6px; }
 #filterbuilder-options.fb-window .fb-liquidity-group .fb-stat-hint { margin: 6px 0 0; }
 #filterbuilder-options.fb-window .fb-stat-rule { display: block; padding: 5px 0; }
 #filterbuilder-options.fb-window .fb-rule-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }

@@ -241,7 +241,7 @@ class MarketDisagreementTests(unittest.TestCase):
                 self.expect_names(['normal points'])
                 self.assertEqual(self.page.evaluate('FB_MARKET_DISAGREEMENT_COUNT'), 2)
                 self.menu()
-                expect(self.page.locator('#fb-market-disagreements-help')).to_contain_text('25-point gap')
+                expect(self.page.locator('#fb-market-disagreements-details')).to_contain_text('25-point gap')
                 expect(self.page.locator(STATUS)).to_have_text('2 matching rows hidden in the current selection.')
                 self.page.locator(CONTROL).check()
                 self.apply()

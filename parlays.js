@@ -158,9 +158,10 @@
   function currentOfferPrice(quote, book, side = 'over', maxAge) {
     const raw = currentPrice(quote, side, maxAge);
     if (raw === null) return null;
-    if (validPrice(quote[`bet_${side}`])) return Number(quote[`bet_${side}`]);
     const fee = typeof BOOK_FEE_FUNCTIONS !== 'undefined' ? BOOK_FEE_FUNCTIONS[book] : null;
-    const adjusted = fee ? Number(fee(String(raw), {}, market === 'hr' ? 'dingers' : 'parlays')) : raw;
+    // Recompute registered fees from raw quotes, including catalogs built before a fee change.
+    if (!fee && validPrice(quote[`bet_${side}`])) return Number(quote[`bet_${side}`]);
+    const adjusted = fee ? Number(fee(String(raw), { date: quote.updated_at }, market === 'hr' ? 'dingers' : 'parlays')) : raw;
     return validPrice(adjusted) ? adjusted : null;
   }
   function liquidityAmount(quote, side) {
@@ -452,7 +453,7 @@
         <div class="leg-copy"><strong>${leg ? esc(title(leg.player)) : filled >= 2 ? 'Add another leg' : `Leg ${index + 1}`}</strong>
         ${leg && market === 'nba' ? `<span class="leg-market">${esc(legLabel(leg))}</span>` : ''}
         <small>${leg ? `${esc(leg.game.toUpperCase())} / ${esc(gameTime(leg.start))}` : filled >= 2 ? `Optional / up to ${maxLegs()} legs` : 'Add a player from the table'}</small>
-        ${leg ? `<span class="leg-price">${offer ? `${bookLogo(offer.book)}<span>${esc(odds(offer.price))}${liquidityMarkup(leg.quotes?.[offer.book], legSide(leg), offer.book)} <small>${market === 'nba' ? esc(bookLabel(offer.book)) : currentMarket().label}${book ? '' : ' / best price'}${['kal', 'px'].includes(offer.book) ? ' / after fees' : ''}</small></span>` : `No current ${esc(book ? catalog.books[book] : 'book')} price`}</span>` : ''}</div>
+        ${leg ? `<span class="leg-price">${offer ? `${bookLogo(offer.book)}<span>${esc(odds(offer.price))}${liquidityMarkup(leg.quotes?.[offer.book], legSide(leg), offer.book)} <small>${market === 'nba' ? esc(bookLabel(offer.book)) : currentMarket().label}${book ? '' : ' / best price'}${['kal', 'px', 'nv'].includes(offer.book) ? ' / after fees' : ''}</small></span>` : `No current ${esc(book ? catalog.books[book] : 'book')} price`}</span>` : ''}</div>
         ${leg ? `<button type="button" class="remove-leg" data-remove="${index}" aria-label="Remove ${esc(title(leg.player))}">&times;</button>` : ''}</div>`;
     }).join('');
   }
@@ -513,14 +514,14 @@
       const refLabel = estimate?.references.map(ref => bookLabel(ref.book)).join(' + ');
       const evCell = `<td class="catalog-ev${displayEV > 0 ? ' positive' : displayEV < 0 ? ' negative' : ''}" title="${esc(refLabel ? `Reference: ${refLabel}${estimate.references.length > 1 ? ' (lower fair probability)' : ''}${estimate.references.some(ref => ref.book === estimate.offer.book) ? ' / Includes the betting book' : ''}` : 'Needs a fresh over/under pair at a selected fair value book')}">
         <strong>${displayEV === null ? '-' : `${displayEV > 0 ? '+' : ''}${displayEV.toFixed(1)}%`}</strong>
-        <small class="ev-offer" title="${['kal', 'px'].includes(estimate.offer.book) ? 'Estimated price after fees' : 'Current selected-side price'}">${bookLogo(estimate.offer.book)} ${esc(bookLabel(estimate.offer.book))} ${esc(odds(estimate.offer.price))}${liquidityMarkup(leg.quotes?.[estimate.offer.book], legSide(leg), estimate.offer.book)}</small>
+        <small class="ev-offer" title="${['kal', 'px', 'nv'].includes(estimate.offer.book) ? 'Estimated price after fees' : 'Current selected-side price'}">${bookLogo(estimate.offer.book)} ${esc(bookLabel(estimate.offer.book))} ${esc(odds(estimate.offer.price))}${liquidityMarkup(leg.quotes?.[estimate.offer.book], legSide(leg), estimate.offer.book)}</small>
         <small class="ev-reference">${refLabel ? `vs ${esc(refLabel)}` : 'No fair estimate'}</small></td>`;
       const action = selected >= 0 ? 'Remove' : 'Add';
       const prices = books.map(book => {
         const quote = leg.quotes?.[book], status = priceStatus(quote), price = currentOfferPrice(quote, book, legSide(leg));
         const fresh = ['available', 'Missing under price', 'Missing over price'].includes(status);
         const highest = price !== null && best && !nonBettingBooks.has(book) && decimal(price) === decimal(best.price);
-        const label = `${catalog.books[book]}: ${status === 'available' ? `Updated ${time(quote.updated_at)}` : status}${price !== null && ['kal', 'px'].includes(book) ? ` / ${odds(price)} after fees for the selected side` : ''}`;
+        const label = `${catalog.books[book]}: ${status === 'available' ? `Updated ${time(quote.updated_at)}` : status}${price !== null && ['kal', 'px', 'nv'].includes(book) ? ` / ${odds(price)} after fees for the selected side` : ''}`;
         const primary = legSide(leg), other = primary === 'under' ? 'over' : 'under';
         return `<td data-price-column="${esc(book)}" class="catalog-price${predictionBooks.has(book) ? ' prediction-price' : ''}${highest ? ' best-price' : ''}" title="${esc(label)}">${fresh
           ? `<strong>${validPrice(quote[primary]) ? esc(odds(quote[primary])) : '-'}${liquidityMarkup(quote, primary, book)}</strong><small>${validPrice(quote[other]) ? esc(odds(quote[other])) : '-'}${liquidityMarkup(quote, other, book)}</small>`

@@ -178,6 +178,7 @@ class AtgsPickerTests(unittest.TestCase):
         expect(self.page.locator('#picker-book')).to_have_value('')
         expect(self.page.locator('#catalog-head [data-key="ev"]')).to_have_attribute('aria-sort', 'descending')
         self.assertEqual(self.order(), [5, 2, 1, 4, 3, 10, 8, 7, 11, 6])
+
         self.assertEqual(self.ev(1), 25.0)  # min(.30, .25) times FD's 5.0 decimal odds.
         self.assertEqual(self.ev(2), 40.0)  # Best betting quote is DK +600.
         self.assertEqual(self.ev(5), 50.0)  # Stale low Circa probability is ineligible.
@@ -190,6 +191,32 @@ class AtgsPickerTests(unittest.TestCase):
         self.assertEqual(self.row(12).count(), 0)
         self.assertEqual(self.posts, [])
 
+    def test_novig_fee_changes_best_book_ev_and_labels_without_changing_raw_quotes(self):
+        now = datetime(2026, 12, 1, 17, tzinfo=timezone.utc)
+        self.page.clock.set_fixed_time(now)
+        self.catalog['books']['nv'] = 'Novig'
+        for leg in self.catalog['legs']:
+            leg['start'] = (now + timedelta(hours=3)).isoformat()
+            for quote in leg['quotes'].values():
+                quote['updated_at'] = now.isoformat()
+        leg = self.catalog['legs'][0]
+        leg['quotes']['fd']['over'] = 195
+        leg['quotes']['dk']['over'] = 190
+        leg['quotes']['nv'] = dict(over=200, under=-200, bet_over=200, bet_under=-200,
+                                   status='available', updated_at=now.isoformat())
+        leg['fair_probabilities'] = {'circa': probabilities(.5), 'pn': probabilities(.5)}
+        self.open()
+        expect(self.row(1).locator('.ev-offer')).to_contain_text('FD +195')
+        self.page.locator('#picker-book').select_option('nv')
+        expect(self.row(1).locator('.ev-offer')).to_contain_text('NV +194')
+        expect(self.row(1).locator('.ev-offer')).to_have_attribute('title', 'Estimated price after fees')
+        self.assertEqual(self.ev(1), 47.0)
+        expect(self.row(1).locator('[data-price-column="nv"] strong')).to_have_text('+200 (liq ?)')
+        expect(self.row(1).locator('[data-price-column="nv"]')).to_have_attribute(
+            'title', re.compile(r'\+194 after fees for the selected side'))
+        self.pick(1)
+        expect(self.page.locator('#leg-inputs .leg-price')).to_contain_text('+194')
+        expect(self.page.locator('#leg-inputs .leg-price')).to_contain_text('after fees')
     def test_specific_book_filters_current_overs_without_hiding_book_columns(self):
         self.open()
         self.page.locator('#picker-book').select_option('dk')

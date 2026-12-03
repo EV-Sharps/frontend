@@ -294,6 +294,44 @@ test('Kelly ranking follows stake ROI even when legacy returns and total profits
   assert.equal(rows[0].kellyStakeUnits, 10);
 });
 
+test('profit mode ranks and labels recorded totals for flat and Kelly staking', () => {
+  const env = runtime();
+  env.set('RECORD', { probit: { fd: {
+    'attd-vs-pn': { All: stats(40, 10, { profit: 8, kelly: 9, kelly_stake_units: 90 }) },
+    'attd-vs-circa': { All: stats(30, 50, { profit: 12, kelly: 5, kelly_stake_units: 10 }) },
+    'attd-vs-b365': { All: stats(0, 0, { profit: 0, kelly: 0 }) },
+    'attd-vs-dk': { All: stats(-20, -20, { profit: -2, kelly: -3 }) },
+    'attd-vs-bm': { All: stats(999, 999, { profit: null, kelly: null }) },
+  } } });
+  env.set('DEV_METRIC', 'profit');
+  for (const [staking, expected] of [
+    ['flat', [['attd-vs-circa', '+12u'], ['attd-vs-pn', '+8u'], ['attd-vs-b365', '0u'], ['attd-vs-dk', '-2u']]],
+    ['quarter-kelly', [['attd-vs-pn', '+9u'], ['attd-vs-circa', '+5u'], ['attd-vs-b365', '0u'], ['attd-vs-dk', '-3u']]],
+  ]) {
+    env.set('DEV_STAKING', staking);
+    const rows = env.call('getTopDevigs', 'fd');
+    assert.deepEqual(plain(rows.filter(row => row.hasRecord).map(row => [row.devig, env.call('presetMetricLabel', row)])), expected);
+    assert.equal(rows.at(-1).hasRecord, false, 'Missing profit cannot use ROI or become zero');
+  }
+  env.set('DEV_METRIC', 'roi');
+  assert.equal(env.call('getTopDevigs', 'fd')[0].devig, 'attd-vs-circa');
+});
+
+test('profit needs settled results and a finite recorded total, but does not invent ROI when stakes are missing', () => {
+  const env = runtime();
+  for (const staking of ['flat', 'quarter-kelly']) {
+    const field = staking === 'flat' ? 'profit' : 'kelly';
+    for (const value of [undefined, null, '', ' ', true, Infinity, 'bad']) {
+      assert.equal(env.call('presetRecordStats', { wins: 12, losses: 8, roi: 30, [field]: value }, staking, 'profit').hasRecord, false);
+    }
+    assert.equal(env.call('presetRecordStats', { wins: 0, losses: 0, [field]: 10 }, staking, 'profit').hasRecord, false);
+    const row = env.call('presetRecordStats', { wins: 12, losses: 8, [field]: '9.5' }, staking, 'profit');
+    assert.equal(row.hasRecord, true);
+    assert.equal(row.roi, null);
+    assert.equal(env.call('presetMetricLabel', { ...row, staking, metric: 'profit' }), '+9.5u');
+  }
+});
+
 test('the method, window, and betting book all scope the chosen price source', () => {
   const env = runtime();
   env.set('RECORD', records());

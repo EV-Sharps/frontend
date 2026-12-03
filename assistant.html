@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ask AI | +EV Sharps</title>
+  <meta name="description" content="Ask questions about +EV Sharps odds, hit rates and historical devig presets.">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="assistant.css">
+  <link rel="icon" href="logos/icon2.png">
+</head>
+<body class="assistant-page">
+  <header class="assistant-header">
+    <a class="assistant-brand" href="/">+EV <span>Sharps</span></a>
+    <nav aria-label="Site navigation">
+      <div class="select-wrapper"><label class="sr-only" for="page-select">Page</label><select id="page-select"><option>Ask AI</option></select></div>
+      <a id="assistant-account" href="profile">Sign in</a>
+    </nav>
+  </header>
+  <main class="assistant-main">
+    <div class="assistant-heading">
+      <div><p class="assistant-eyebrow">YOUR RESEARCH ASSISTANT <span>Beta</span></p><h1>Ask AI</h1>
+        <p>Explore odds, understand hit rates, and compare devig presets.</p></div>
+      <button id="assistant-clear" type="button">New chat</button>
+    </div>
+    <div id="assistant-status" class="assistant-notice" role="status">Checking availability…</div>
+    <a id="assistant-signin" class="assistant-signin" href="profile" hidden>Sign in to continue</a>
+    <section id="assistant-intro" aria-label="Example questions">
+      <h2>Start with a question</h2>
+      <div class="assistant-suggestions">
+        <button type="button" data-question="Show NBA props with a last-10 hit rate of at least 70%."><strong>Explore hit rates</strong><span>NBA props with a 70%+ last-10 hit rate</span></button>
+        <button type="button" data-question="Which NHL closing devig presets have the most total profit at flat 1u, with at least 50 settled bets? Use the best-price strategy."><strong>Compare presets</strong><span>NHL presets ranked by total units</span></button>
+        <button type="button" data-question="Explain additive versus multiplicative devig, and the difference between ROI and total units."><strong>Understand the numbers</strong><span>Devig methods, ROI and units</span></button>
+      </div>
+      <p class="assistant-coverage">NBA and NHL props · NBA, NHL and NFL preset history</p>
+    </section>
+    <div id="assistant-messages" role="log" aria-live="polite" aria-relevant="additions" aria-label="Conversation"></div>
+    <form id="assistant-form">
+      <label for="assistant-question">Your question</label>
+      <textarea id="assistant-question" rows="3" maxlength="2500" placeholder="Ask about a player, a market or a devig preset…" disabled required></textarea>
+      <div class="assistant-compose-actions"><span id="assistant-allowance"></span><button id="assistant-stop" type="button" hidden>Stop</button><button id="assistant-send" type="submit" disabled>Ask AI <span aria-hidden="true">↗</span></button></div>
+    </form>
+    <p class="assistant-footnote">Answers use site data. Check source dates and prices. Your questions and relevant site data are sent to OpenAI.</p>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="shared.js"></script>
+  <script src="auth.js"></script>
+  <script src="assistant.js"></script>
+</body>
+</html>

@@ -1045,7 +1045,7 @@ html.odds-app #app > main { min-height: 0; }
 .book-picker::-webkit-scrollbar-thumb,
 #dev-picker::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.06); border-radius: 6px; }
 
-/* Compact devig strip: controls beside the presets keep the table close. */
+/* One compact control group beside a stable, horizontally scrolling preset strip. */
 #dev-picker-row {
 	flex-direction: row;
 	flex-wrap: wrap;
@@ -1053,23 +1053,26 @@ html.odds-app #app > main { min-height: 0; }
 	flex: 0 0 auto;
 	width: 100%;
 	box-sizing: border-box;
-	gap: 6px;
-	padding: 4px 6px 2px;
+	gap: 10px;
+	padding: 3px 8px;
+	background: #101c27;
+	border-bottom: 1px solid #263747;
 }
 #dev-picker-row .dev-picker-col {
 	display: grid;
-	grid-template-areas: "window modes" "actions modes";
-	grid-template-columns: max-content max-content;
+	grid-template-columns: 76px 70px 90px;
+	grid-template-rows: 24px 24px;
 	align-items: center;
-	gap: 2px 4px;
+	gap: 4px 6px;
 	min-width: 0;
-	padding: 0;
+	padding: 0 10px 0 0;
+	border-right: 1px solid #2b3c4d;
 }
 #dev-picker-row .dev-picker-title {
 	display: none;
 }
 #dev-picker-row .dev-window-control {
-	grid-area: window;
+	grid-area: 1 / 1;
 	display: inline-flex;
 	align-items: center;
 	gap: 0;
@@ -1086,14 +1089,15 @@ html.odds-app #app > main { min-height: 0; }
 }
 #dev-picker-row .dev-window-select {
 	min-height: 24px;
-	min-width: 64px;
+	min-width: 0;
+	width: 100% !important;
 	margin: 0;
 	padding: 2px 6px;
 	border-color: #364555;
 	background: #15212c;
 	color: #dbe4ee;
 	font: inherit;
-	font-size: 10px;
+	font-size: 11px;
 	font-weight: 600;
 	box-shadow: none;
 }
@@ -1102,7 +1106,7 @@ html.odds-app #app > main { min-height: 0; }
 }
 #dev-picker-row .dev-record-upd:empty { display: none; }
 #dev-picker-row .dev-picker-actions {
-	grid-area: actions;
+	grid-area: 2 / 3;
 	display: flex;
 	align-items: center;
 	gap: 3px;
@@ -1110,14 +1114,16 @@ html.odds-app #app > main { min-height: 0; }
 }
 #dev-picker-row .record-summary-btn {
 	min-height: 24px;
+	flex: 1 1 auto;
+	min-width: 0;
 	margin: 0;
-	padding: 2px 5px;
-	border: 1px solid #364555;
+	padding: 2px 3px;
+	border: 1px solid transparent;
 	border-radius: 6px;
-	background: #15212c;
-	color: #cbd8e5;
+	background: transparent;
+	color: #a9bbcc;
 	font: inherit;
-	font-size: 10px;
+	font-size: 11px;
 	font-weight: 600;
 	line-height: 1.3;
 	white-space: nowrap;
@@ -1127,11 +1133,12 @@ html.odds-app #app > main { min-height: 0; }
 #dev-picker-row .dev-window-select:hover { border-color: #6488ad; }
 #dev-picker-row #dev-picker {
 	flex: 1 1 0;
+	min-height: 55px;
 	align-items: stretch;
-	gap: 5px;
+	gap: 6px;
 	width: auto;
 	box-sizing: border-box;
-	padding: 2px 2px 4px;
+	padding: 2px 2px 5px;
 	overflow-x: auto;
 	overscroll-behavior-x: contain;
 	scroll-padding-inline: 2px;
@@ -1142,9 +1149,10 @@ html.odds-app #app > main { min-height: 0; }
 #dev-picker-row #dev-picker::-webkit-scrollbar-thumb { background: #3a4c5f; }
 #dev-picker-row .dev-chip-wrap {
 	align-items: stretch;
-	width: max-content;
-	min-width: 124px;
-	max-width: 180px;
+	flex: 0 0 145px;
+	width: 145px;
+	min-width: 0;
+	max-width: 145px;
 	margin: 0;
 }
 #dev-picker-row .dev-chip {
@@ -1152,13 +1160,14 @@ html.odds-app #app > main { min-height: 0; }
 	flex: 1 0 auto;
 	flex-direction: column;
 	justify-content: center;
-	gap: 2px;
+	gap: 1px;
 	width: 100%;
-	min-height: 44px;
+	min-height: 48px;
+	height: 48px;
 	box-sizing: border-box;
-	padding: 4px 7px;
+	padding: 3px 7px;
 	border: 1px solid #344556;
-	border-radius: 5px;
+	border-radius: 6px;
 	background: #14212d;
 	color: #e2eaf3;
 	font: inherit;
@@ -1172,11 +1181,12 @@ html.odds-app #app > main { min-height: 0; }
 	transition: background-color .12s ease, border-color .12s ease;
 }
 #dev-picker-row .dev-chip:hover {
-	border-color: #68829d;
+	border-color: #5d7c99;
 	background: #1a2b3a;
 	box-shadow: none;
 	transform: none;
 }
+#dev-picker-row .dev-chip:has(.dev-chip-context) { min-height: 60px; height: 60px; }
 #dev-picker-row .dev-chip.active,
 #dev-picker-row .dev-chip[aria-pressed="true"] {
 	background: #1b3853 !important;
@@ -1217,10 +1227,10 @@ html.odds-app #app > main { min-height: 0; }
 	line-height: 1.2;
 }
 #dev-picker-row .dev-subinfo {
-	display: flex;
-	flex-wrap: nowrap;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
 	align-items: baseline;
-	gap: 6px;
+	gap: 1px 6px;
 	max-width: none;
 	margin: 0;
 	overflow: visible;
@@ -1231,15 +1241,15 @@ html.odds-app #app > main { min-height: 0; }
 	white-space: nowrap;
 	font-variant-numeric: tabular-nums;
 }
-#dev-picker-row .dev-roi { font-size: 11px; font-weight: 650; white-space: nowrap; }
-#dev-picker-row .dev-subinfo-kelly { flex-wrap: wrap; row-gap: 0; }
-#dev-picker-row .dev-profit { white-space: nowrap; }
+#dev-picker-row .dev-roi { grid-area: 1 / 1; font-size: 11.5px; font-weight: 650; white-space: nowrap; }
+#dev-picker-row .dev-profit { grid-area: 2 / 1 / 3 / 3; font-size: 9px; white-space: nowrap; color: #a9bbcc; }
 #dev-picker-row .dev-roi.positive { color: #79d6ac; }
 #dev-picker-row .dev-roi.negative { color: #f19d9d; }
 #dev-picker-row .dev-roi.neutral { color: #ced9e5; }
-#dev-picker-row .dev-record { white-space: nowrap; }
+#dev-picker-row .dev-record { grid-area: 1 / 2; font-size: 9.5px; white-space: nowrap; color: #97aabd; }
 #dev-picker-row .dev-no-record { color: #a9bbcc; font-size: 11px; }
 #dev-picker-row .dev-picker-empty {
+	align-self: center;
 	padding: 6px 0;
 	color: #a9bbcc;
 	font-size: 12px;
@@ -1267,7 +1277,10 @@ html.odds-app #app > main { min-height: 0; }
 	color: #dbe4ee;
 	font-size: 11px;
 }
-#dev-picker-row .dev-preset-modes { grid-area: modes; flex-direction: column; gap: 2px; margin: 0; }
+#dev-picker-row .dev-preset-modes { display: contents; }
+#dev-picker-row [data-preset-control="prices"] { grid-area: 1 / 2; }
+#dev-picker-row [data-preset-control="staking"] { grid-area: 1 / 3; }
+#dev-picker-row .dev-metric-switch { grid-area: 2 / 1 / 3 / 3; height: 24px; }
 #dev-picker-row .dev-preset-control > span {
 	position: absolute;
 	width: 1px;
@@ -1276,7 +1289,63 @@ html.odds-app #app > main { min-height: 0; }
 	clip-path: inset(50%);
 }
 #dev-picker-row .dev-preset-control select { 
-	width: 100%; min-width: 50px; 
+	width: 100%; min-width: 0;
+}
+.dev-metric-switch {
+	position: relative;
+	display: inline-grid;
+	grid-template-columns: 1fr 1fr;
+	align-self: center;
+	isolation: isolate;
+	box-sizing: border-box;
+	min-width: 130px;
+	height: 28px;
+	padding: 3px;
+	border-radius: 7px;
+	background: #0b151f;
+	box-shadow: inset 0 0 0 1px #2c4052;
+}
+.dev-metric-switch::before {
+	content: '';
+	position: absolute;
+	z-index: -1;
+	top: 3px;
+	bottom: 3px;
+	left: 3px;
+	width: calc((100% - 6px) / 2);
+	border-radius: 5px;
+	background: #294a65;
+	box-shadow: inset 0 0 0 1px #426b8b;
+	transition: transform 180ms cubic-bezier(.2,.7,.2,1);
+}
+.dev-metric-switch[data-metric="profit"]::before { transform: translateX(100%); }
+.dev-metric-switch label {
+	position: relative;
+	display: grid;
+	place-items: center;
+	margin: 0;
+	border-radius: 4px;
+	color: #97aabd;
+	font-size: 11px;
+	font-weight: 650;
+	line-height: 1;
+	cursor: pointer;
+}
+.dev-metric-switch input {
+	position: absolute;
+	inset: 0;
+	opacity: 0;
+	width: 100%;
+	height: 100%;
+	margin: 0;
+	cursor: pointer;
+}
+.dev-metric-switch span { pointer-events: none; transition: color 150ms ease; }
+.dev-metric-switch input:checked + span { color: #f1f7fc; }
+.dev-metric-switch label:hover { color: #dae7f2; }
+.dev-metric-switch label:has(input:focus-visible) { outline: 2px solid #a6d4ff; outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) {
+	.dev-metric-switch::before, .dev-metric-switch span { transition: none; }
 }
 .dev-preset-note {
 	flex: 0 0 100%;
@@ -1308,15 +1377,19 @@ html.odds-app #app > main { min-height: 0; }
 	overflow: hidden;
 	clip-path: inset(50%);
 }
-@media (max-width: 480px) {
-	#dev-picker-row .dev-picker-col { column-gap: 3px; }
-	#dev-picker-row .dev-picker-actions { gap: 2px; }
-	#dev-picker-row .record-summary-btn { padding-inline: 2px; font-size: 9px; }
-	#dev-picker-row .dev-preset-control select { width: 56px; min-width: 56px; padding-inline: 3px; font-size: 9px; }
-	#dev-picker-row .dev-chip-wrap { min-width: 124px; max-width: 124px; }
-	#dev-picker-row .dev-chip { padding: 3px 5px; gap: 0; }
-	#dev-picker-row .dev-subinfo { flex-wrap: wrap; gap: 0 4px; }
-	#dev-picker-row .dev-roi { font-size: 10px; }
+@media (max-width: 720px) {
+	#dev-picker-row { gap: 6px; }
+	#dev-picker-row .dev-picker-col {
+		flex: 1 0 100%;
+		grid-template-columns: 1fr 1fr 1fr;
+		grid-template-rows: 32px 32px;
+		padding: 0;
+		border: 0;
+	}
+	#dev-picker-row .dev-window-select, #dev-picker-row .record-summary-btn { min-height: 32px; font-size: 12px; }
+	#dev-picker-row .dev-metric-switch { height: 32px; }
+	#dev-picker-row .dev-metric-switch label { font-size: 12px; }
+	#dev-picker-row #dev-picker { flex-basis: 100%; }
 }
 .dev-preset-control select:focus-visible, .dev-preset-retry:focus-visible { outline: 2px solid #a6d4ff; outline-offset: 2px; }
 #preloads-list-container .preload-row { flex-wrap: wrap; gap: 5px; }

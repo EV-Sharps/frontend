@@ -36,6 +36,7 @@
 		}
 
 		.header h1 { margin: 0; color: var(--accent); letter-spacing: -1px; }
+		#cheat-record-status { margin: 0 1rem 20px; padding: 16px; border: 1px solid #334155; border-radius: 8px; color: var(--text-dim); }
 
 		.controls {
 			display: flex;
@@ -393,6 +394,7 @@
             <option value="">Worst-Case</option>
             <option value="probit" selected>Probit</option>
 			<option value="mult">Multiplicative</option>
+			<option value="add">Additive</option>
         </select>
         <svg class="select-arrow" viewBox="0 0 20 20">
             <path d="M7 7l3 3 3-3" fill="none" stroke="currentColor" stroke-width="2"/>
@@ -460,6 +462,7 @@
 	<button class="btn-ctrl" onclick="toggleAll(false)">Collapse All</button>
 </div>
 
+<p id="cheat-record-status" role="status" hidden></p>
 <div class="dashboard" id="dashboard">
 </div>
 
@@ -504,13 +507,9 @@
 	} catch(e) {}
 
 	const selMethod = document.getElementById('method-select');
-	METHOD = METHOD || 'probit';
+	const initialMethod = new URLSearchParams(window.location.search).get('method');
+	METHOD = ['', 'probit', 'mult', 'add'].includes(initialMethod) ? initialMethod : initialMethod === 'worst' ? '' : 'probit';
 	selMethod.value = METHOD;
-	selMethod.addEventListener('change', () => {
-		METHOD = selMethod.value;
-		initFilters();
-		renderDashboard();
-	});
 
 	const selSport = document.getElementById('selSport');
 	selSport.value = SPORT || 'nba';
@@ -837,7 +836,10 @@
 		const devigs = new Set();
 		const props = new Set();
 
-		RES = RECORD[SPORT][METHOD || "worst"] || {};
+		RES = RECORD[SPORT]?.[METHOD || "worst"] || {};
+		const status = document.getElementById('cheat-record-status');
+		status.hidden = Object.keys(RES).length > 0;
+		status.textContent = status.hidden ? '' : `${selMethod.selectedOptions[0].textContent} records are not available for the selected sport and odds yet. Choose another method or sport.`;
 
 		Object.values(RES).forEach(book => {
 			Object.keys(book).forEach(key => {

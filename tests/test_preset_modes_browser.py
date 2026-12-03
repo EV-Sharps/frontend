@@ -41,6 +41,72 @@ def first(page):
     return page.locator('#dev-picker .dev-chip').first
 
 
+def check_strip(browser, origin, width, zoom=1):
+    page = browser.new_page(viewport=dict(width=width, height=800))
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    helpers['mock_page'](page, ['atgs'])
+    page.goto(f'{origin}/atgs.html?devig=fd&weight=1&required=fd')
+    page.wait_for_function("document.getElementById('data-status')?.hidden === true")
+    page.evaluate('''async zoom => {
+        const refs = ['fd', 'fd+dk+circa', 'circa+espn', 'fd+espn+mgm', 'dk+espn',
+            'circa', 'pn+circa+espn', 'bv', 'px', 'pn+circa', 'fd+dk+bol', 'nv', 'nv+px'];
+        RECORD = {worst:{best:Object.fromEntries(refs.map((ref, i) => [`atgs-vs-${ref}`, {
+            All:{roi:21.13-i, profit:32+i*11, wins:83+i*15, losses:230+i*12},
+        }]))}};
+        METHOD=''; DEV_WINDOW='All'; DEV_METRIC='roi'; DEVIG='fd'; WEIGHT='1'; REQUIRED=['fd'];
+        setBookSelection(''); setOptions('prop-options',['atgs']);
+        document.documentElement.style.setProperty('--odds-page-zoom', zoom);
+        document.documentElement.classList.add('table-zoom-page');
+        await initDevPicker(getTopDevigs('best'));
+        if (typeof addRecordSummaryButtons === 'function') addRecordSummaryButtons(RECORD, () => RECORD);
+        const animate = Element.prototype.animate;
+        window.presetAnimations = 0;
+        Element.prototype.animate = function(...args) {
+            if (this.classList.contains('dev-chip-wrap')) window.presetAnimations++;
+            return animate.apply(this,args);
+        };
+        const picker = document.getElementById('dev-picker');
+        picker.scrollLeft = Math.min(250,picker.scrollWidth-picker.clientWidth);
+    }''', zoom)
+    picker = page.locator('#dev-picker')
+    metrics = page.locator('#dev-preset-metric')
+    before = picker.evaluate('el => ({scroll:el.scrollLeft,height:el.offsetHeight})')
+    metrics.get_by_role('radio', name='Profit', exact=True).check()
+    expect(first(page)).to_have_attribute('data-value', 'nv+px')
+    expect(metrics.get_by_role('radio', name='Profit', exact=True)).to_be_focused()
+    after = picker.evaluate('el => ({scroll:el.scrollLeft,height:el.offsetHeight})')
+    assert abs(after['scroll'] - before['scroll']) < 2, (before,after)
+    assert after['height'] == before['height'], (before,after)
+    assert page.evaluate('presetAnimations > 0'), 'Rank changes animate the existing positions'
+    assert page.evaluate("DEVIG === 'fd'"), 'Sorting must not apply a different preset'
+    expect(picker.locator('.dev-chip[aria-pressed="true"]')).to_have_attribute('data-value', 'fd')
+    page.keyboard.press('ArrowLeft')
+    expect(metrics.get_by_role('radio', name='ROI', exact=True)).to_be_checked()
+    expect(metrics.get_by_role('radio', name='ROI', exact=True)).to_be_focused()
+    page.emulate_media(reduced_motion='reduce')
+    animations = page.evaluate('presetAnimations')
+    metrics.get_by_role('radio', name='Profit', exact=True).check()
+    assert page.evaluate('presetAnimations') == animations, 'Reduced motion skips card movement'
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
+    assert picker.locator('.dev-chip').evaluate_all('cards => cards.every(card => card.scrollWidth <= card.clientWidth && card.scrollHeight <= card.clientHeight)')
+    assert page.locator('.dev-picker-actions button').evaluate_all('''buttons => buttons.every(button => {
+        const rect=button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
+    })'''), 'Yesterday and Season actions must not sit underneath the preset strip'
+    for selector in ['#dev-preset-prices', '#dev-preset-staking', '#dev-preset-metric', '#dev-window-select']:
+        bounds = page.locator(selector).bounding_box()
+        assert bounds and bounds['x'] >= -1 and bounds['x']+bounds['width'] <= width+1, (selector,bounds)
+    # Keep a readable example for visual review, starting at the highest-ranked card.
+    picker.evaluate('el => { el.scrollLeft=0; }')
+    artifacts = WORKSPACE / 'out_preset_strip' / 'screenshots'
+    artifacts.mkdir(parents=True, exist_ok=True)
+    page.locator('#dev-picker-row').screenshot(path=str(artifacts / f'strip-{width}-{zoom}.png'))
+    assert not errors, errors
+    page.close()
+    print(f'PASS: {width}px zoom {zoom}: metric keyboard controls, stable height/scroll, selection, animation, reduced motion and bounds.', flush=True)
+
+
 def check_modes(browser, origin, width):
     page = browser.new_page(viewport=dict(width=width, height=950))
     errors, requests, held = [], [], []
@@ -72,6 +138,12 @@ def check_modes(browser, origin, width):
     assert page.locator('#dev-picker .dev-profit').count() == 0
     unchanged = page.evaluate('({BOOK, DEVIG, WEIGHT, REQUIRED, METHOD, MIN, MAX, liveKelly:getKellyFraction()})')
 
+    page.locator('#dev-preset-metric').get_by_role('radio', name='Profit', exact=True).check()
+    expect(first(page).locator('.dev-roi')).to_have_text('+8u')
+    assert page.locator('#dev-picker .dev-profit').count() == 0
+    page.locator('#dev-preset-metric').get_by_role('radio', name='ROI', exact=True).check()
+    expect(first(page).locator('.dev-roi')).to_have_text('+40% ROI')
+
     page.select_option('#dev-preset-staking', 'quarter-kelly')
     expect(first(page)).to_have_attribute('data-value', 'circa')
     expect(first(page).locator('.dev-roi')).to_have_text('+50% ROI')
@@ -79,7 +151,14 @@ def check_modes(browser, origin, width):
     expect(first(page).locator('.dev-profit')).to_have_attribute('title', '¼ Kelly: +5u net profit on 10u settled stake. Fixed 100u bankroll; no compounding.')
     expect(page.locator('#dev-preset-note')).to_contain_text('ROI = net profit / settled stake')
     expect(page.locator('#dev-preset-note')).to_contain_text('Fixed 100u bankroll')
+    page.locator('#dev-preset-metric').get_by_role('radio', name='Profit', exact=True).check()
+    expect(first(page)).to_have_attribute('data-value', 'pn')
+    expect(first(page).locator('.dev-roi')).to_have_text('+9u')
+    assert page.locator('#dev-picker .dev-profit').count() == 0
     page.select_option('#dev-preset-prices', 'opening')
+    expect(first(page)).to_have_attribute('data-value', 'fd')
+    expect(first(page).locator('.dev-roi')).to_have_text('+9u')
+    page.locator('#dev-preset-metric').get_by_role('radio', name='ROI', exact=True).check()
     expect(first(page)).to_have_attribute('data-value', 'dk')
     expect(first(page).locator('.dev-roi')).to_have_text('+25% ROI')
     expect(first(page).locator('.dev-profit')).to_have_text('+5u')
@@ -110,6 +189,16 @@ def check_modes(browser, origin, width):
     expect(page.locator('.preload-row').first).to_have_attribute('data-devig', 'dk')
     expect(page.locator('.preload-row').first).to_contain_text('+25% ROI')
     expect(page.locator('.preload-row').first.locator('.dev-profit')).to_have_text('+5u')
+    page.locator('#preload-preset-metric').get_by_role('radio', name='Profit', exact=True).check()
+    expect(page.locator('#dev-preset-metric').get_by_role('radio', name='Profit', exact=True)).to_be_checked()
+    expect(page.locator('#preload-book-select')).to_have_value('fd')
+    expect(page.locator('#preload-prop-select')).to_have_value('atgs')
+    expect(page.locator('#min-bets')).to_have_value('10')
+    expect(page.locator('.preload-row').first).to_have_attribute('data-devig', 'fd')
+    expect(page.locator('.preload-row').first).to_contain_text('+9u')
+    assert page.locator('.preload-row .dev-profit').count() == 0
+    page.locator('#preload-preset-metric').get_by_role('radio', name='ROI', exact=True).check()
+    expect(page.locator('#dev-preset-metric').get_by_role('radio', name='ROI', exact=True)).to_be_checked()
     page.select_option('#preload-preset-prices', 'closing')
     expect(page.locator('#dev-preset-prices')).to_have_value('closing')
     expect(page.locator('#preload-book-select')).to_have_value('fd')
@@ -147,6 +236,11 @@ def check_modes(browser, origin, width):
     expect(page.locator('.preload-row').first).to_contain_text('Kelly data')
     assert page.locator('.preload-row .dev-profit').count() == 0
     assert '% ROI' not in page.locator('#preloads-list-container').inner_text()
+    page.locator('#preload-preset-metric').get_by_role('radio', name='Profit', exact=True).check()
+    expect(page.locator('.preload-row').first).to_contain_text('+9u')
+    expect(first(page).locator('.dev-roi')).to_have_text('+9u')
+    assert '% ROI' not in page.locator('#dev-picker').inner_text()
+    page.locator('#preload-preset-metric').get_by_role('radio', name='ROI', exact=True).check()
     page.select_option('#min-bets', '10')
     page.locator('#close-preloads-modal').click()
     page.locator('#close-devig-modal').click()
@@ -238,10 +332,10 @@ def check_modes(browser, origin, width):
     assert page.evaluate('getOptions("prop-options")') == ['1h_away_total', '1h_home_total']
 
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), 'Page must fit mobile viewport'
-    for selector in ['#dev-preset-prices', '#dev-preset-staking', '#dev-window-select']:
+    for selector in ['#dev-preset-prices', '#dev-preset-staking', '#dev-preset-metric', '#dev-window-select']:
         bounds = page.locator(selector).bounding_box()
         assert bounds and bounds['x'] >= -1 and bounds['x'] + bounds['width'] <= width + 1, (selector, bounds)
-    artifacts = WORKSPACE / 'out_preset_modes'
+    artifacts = Path(tempfile.gettempdir()) / 'evsharps-preset-modes'
     artifacts.mkdir(parents=True, exist_ok=True)
     page.screenshot(path=str(artifacts / f'presets-{width}.png'))
     assert not errors, errors
@@ -257,6 +351,8 @@ def main():
             browser = playwright.chromium.launch(headless=True, args=['--disable-logging', f'--log-file={Path(tempfile.gettempdir()) / "preset-modes-chromium.log"}'])
             for width in [1280, 320]:
                 check_modes(browser, f'http://localhost:{server.server_port}', width)
+            for width, zoom in [(1440, 1), (1440, 0.7), (720, 1), (320, 1)]:
+                check_strip(browser, f'http://localhost:{server.server_port}', width, zoom)
             browser.close()
     finally:
         server.shutdown()

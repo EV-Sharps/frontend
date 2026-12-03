@@ -36,6 +36,12 @@ const FAQ = [
 		<p>Odds-provider delays, processing, and page updates can add time before a change appears on the site.</p>`
 	},
 	{
+		id: 'q-exchange-fees', topic: 'prediction-markets', q: 'Do EV tables include exchange fees?',
+		answer: `<p><strong>Best Book, EV, Kelly sizing, and green odds highlights</strong> use estimated prices after supported exchange fees. Individual book columns and reference devigs use the original quoted prices.</p>
+		<p><strong>Novig straight game markets:</strong> from December 1, 2026, pregame taker fees are <strong>0.03 &times; P &times; (1 &minus; P)</strong> per $1 of winning payout. Live taker fees use 0.06. P is the contract price before fees; this is not a flat 3% of your stake. For example, $50 of contracts at a $0.50 price costs $50.75 with the pregame fee. Makers pay no fee.</p>
+		<p>ProphetX estimates include 2% of net winnings. Kalshi uses its price-dependent taker fee, with the reduced rate on Dingers pages. Estimates round effective American odds down and do not include account-specific rebates or exact fill rounding. <a href="https://docs.novig.com/api/concepts/fees" target="_blank" rel="noopener noreferrer">Novig fee schedule</a>.</p>`
+	},
+	{
 		id: 'q-devig-basics', topic: 'odds-ev', q: 'What does devig mean?',
 		answer: `<p>The <strong>vig</strong> is the margin built into a sportsbook's odds. <strong>Devigging</strong> removes an estimate of that margin to produce a fair probability for each outcome.</p><p>The <strong>Devig</strong> control lets you choose the reference books and weights used in the comparison. Changing those inputs or the devig method can change the fair value and EV shown.</p>`
 	},

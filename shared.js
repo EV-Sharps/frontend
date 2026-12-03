@@ -272,6 +272,7 @@ const PAGE_SECTIONS = [
 			{ label: "Bonus Bet Hedges", value: "hedge", tier: "analyst" },
 			{ label: "Arbs & Middles", value: "arb", tier: "sharp" },
 			{ label: "Calculators", value: "calculators", tier: "free" },
+			//{ label: "Ask AI (Beta)", value: "assistant", tier: "free" },
 			{ label: "Line Movement / All Sports", value: "movement?sport=soccer", tier: "sharp" },
 			{ label: "⚾ NCAA", value: "baseball_ncaa", tier: "sharp" },
 			{ label: "⚽ Soccer", value: "soccer", tier: "analyst" },
@@ -2757,6 +2758,8 @@ const bestBookFormatter = function(cell, params, rendered) {
 		line = `+${line}`;
 	}
 	line = oddsDisplay(line);
+	const feeTitle = typeof BOOK_FEE_FUNCTIONS !== "undefined" && BOOK_FEE_FUNCTIONS[book]
+		? ' title="Estimated price after exchange fees"' : '';
 	const img = book ? `<img class='book-img' src='logos/${book.replace('kambi', 'parx').replace("hr_az", "hr").replace("hr_oh", "hr")}.png' alt='${book}' title='${book}' />` : "";
 	
 	// Get ROI color for vertical slice and W-L record
@@ -2770,7 +2773,7 @@ const bestBookFormatter = function(cell, params, rendered) {
 	
 	return `
 		<div class='evbook-cell ${cls}' style='border-left: 2px solid ${borderColor};'>
-			<span class='evbook-odds'>${line}</span>
+			<span class='evbook-odds'${feeTitle}>${line}</span>
 			<span class='evbook-implied'>${extra}</span>
 			${img}
 		</div>
@@ -5487,6 +5490,37 @@ function addPXFee(ou) {
 	return addOne(s);
 }
 
+// Novig straight-game taker fees: c * P * (1-P), added to the entry cost.
+// Pregame c=0.03 took effect December 1, 2026; live c=0.06.
+// Keep bookOdds.nv raw for reference devigs and estimate the betting price on demand,
+// using the same conservative whole-American-odds rounding as the other exchanges.
+// https://docs.novig.com/api/concepts/fees
+function novigFeeRate(data = {}, page = PAGE) {
+	if (page === "live") return 0.06;
+	const date = data.date || data.dt || (typeof DATE !== "undefined" ? DATE : null);
+	if (typeof date === "string" && /^\d{4}-\d{2}-\d{2}/.test(date)) {
+		// Archive rows can carry a day or a full timestamp. The cutoff is midnight ET.
+		const observed = Date.parse(date.length === 10 ? `${date}T00:00:00-05:00` : date);
+		if (Number.isFinite(observed) && observed < Date.parse("2026-12-01T00:00:00-05:00")) return 0;
+	}
+	return 0.03;
+}
+
+function addNovigFee(ou, data = {}, page = PAGE) {
+	const rate = novigFeeRate(data, page);
+	const addOne = oddsStr => {
+		const odds = Number(oddsStr);
+		if (!rate || !Number.isFinite(odds) || Math.abs(odds) < 100) return oddsStr;
+		const probability = odds > 0 ? 100 / (odds + 100) : -odds / (100 - odds);
+		const cost = probability + rate * probability * (1 - probability);
+		const profit = 1 - cost;
+		if (cost <= 0 || profit <= 0) return oddsStr;
+		const effective = profit >= cost ? 100 * profit / cost : -100 * cost / profit;
+		return String(Math.floor(effective));
+	};
+	return String(ou).split("/").map(addOne).join("/");
+}
+
 // Dispatch of book -> "compute this book's fee-inclusive price from its stored fee-free
 // price" function. Only books whose stored bookOdds value is fee-free need an entry here;
 // every other book's stored price is already what you'd actually pay. Add future fee-
@@ -5494,6 +5528,7 @@ function addPXFee(ou) {
 const BOOK_FEE_FUNCTIONS = {
 	kal: addKalshiFee,
 	px: addPXFee,
+	nv: addNovigFee,
 };
 
 function parseBookFilter(value, preserveBest = typeof PAGE !== "undefined" && PAGE === "heatmap") {
@@ -5978,7 +6013,7 @@ const HELP_ITEMS = [
 	},
 	{
 		title: "Preset Devigs",
-		desc: "Backtested devig combinations ranked by ROI. Each preset shows which books to devig against and the historical win/loss record at that prop. Click to load a preset instantly.",
+		desc: "Backtested devig combinations ranked by ROI or total profit. Use the metric selector to switch rankings. Each preset shows which books to devig against and the historical win/loss record at that prop. Click to load a preset instantly.",
 		getEl: () => document.querySelector(".dev-chip-wrap")
 	},
 	{
@@ -6762,6 +6797,10 @@ async function initDevPicker(data) {
 	const picker = document.getElementById('dev-picker');
 	const hidden = document.getElementById('devig-select');
 	if (!picker) return;
+	const previousScroll = picker.scrollLeft;
+	const previousCards = new Map([...picker.querySelectorAll('.dev-chip')].map(button =>
+		[button.dataset.key, button.parentElement.getBoundingClientRect()]));
+	const focusedKey = picker.contains(document.activeElement) ? document.activeElement.dataset.key : null;
 
 	// Keep the toolbar mounted while the record window rebuilds the cards.
 	if (!document.getElementById('dev-picker-row')) {
@@ -6778,7 +6817,7 @@ async function initDevPicker(data) {
 			<div class="dev-picker-actions"></div>`;
 		section.appendChild(toolbar);
 		toolbar.insertBefore(appendPresetModeControls(toolbar, 'dev-preset'), toolbar.querySelector('.dev-picker-actions'));
-		const select = toolbar.querySelector('select');
+		const select = toolbar.querySelector('#dev-window-select');
 		select.innerHTML = ['All', 'SZN', 'L3', 'L7', 'L14', 'L30', 'L60'].map(value =>
 			`<option value="${value}"${value === 'SZN' ? ' title="Current season"' : ''}>${value === 'All' ? 'All-time' : value}</option>`).join('');
 		select.addEventListener('change', () => {
@@ -6874,16 +6913,17 @@ async function initDevPicker(data) {
 		const info = document.createElement('span');
 		info.className = 'dev-subinfo';
 		if (row.staking === 'quarter-kelly') info.classList.add('dev-subinfo-kelly');
-		const { wins, losses, roi } = row;
+		const { wins, losses } = row;
 		if (row.hasRecord) {
+			const metric = presetMetricValue(row);
 			const roiLabel = document.createElement('span');
-			roiLabel.className = `dev-roi ${roi > 0 ? 'positive' : roi < 0 ? 'negative' : 'neutral'}`;
+			roiLabel.className = `dev-roi ${metric > 0 ? 'positive' : metric < 0 ? 'negative' : 'neutral'}`;
 			roiLabel.textContent = presetMetricLabel(row);
 			const recordLabel = document.createElement('span');
 			recordLabel.className = 'dev-record';
 			recordLabel.textContent = `${wins}W–${losses}L`;
 			info.appendChild(roiLabel);
-			const profit = presetProfitLabel(row);
+			const profit = (row.metric || DEV_METRIC) === 'roi' ? presetProfitLabel(row) : '';
 			if (profit) {
 				const profitLabel = document.createElement('span');
 				profitLabel.className = 'dev-profit';
@@ -6920,7 +6960,22 @@ async function initDevPicker(data) {
 	if (propInputs.length && typeof filterDevPickerByProps === 'function') {
 		filterDevPickerByProps(propInputs.filter(input => input.checked).map(input => input.value));
 	}
-	syncDevPickerSelection({ reveal: true });
+	// Ranking changes keep the browsing position; applying a preset still reveals it.
+	syncDevPickerSelection({ reveal: !previousCards.size });
+	if (previousCards.size) picker.scrollLeft = previousScroll;
+	const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+	for (const button of picker.querySelectorAll('.dev-chip')) {
+		if (focusedKey === button.dataset.key) button.focus({ preventScroll: true });
+		const before = previousCards.get(button.dataset.key);
+		const wrap = button.parentElement;
+		if (!before?.width || !wrap.offsetWidth || reduceMotion || !wrap.animate) continue;
+		const after = wrap.getBoundingClientRect();
+		const scale = after.width / wrap.offsetWidth; // Respect the user's table zoom.
+		const delta = (before.left - after.left) / scale;
+		if (Math.abs(delta) > 1) wrap.animate([
+			{ transform: `translateX(${delta}px)` }, { transform: 'translateX(0)' },
+		], { duration: 220, easing: 'cubic-bezier(.2,.7,.2,1)' });
+	}
 }
 
 // ── Custom filter builder (Custom Filter dropdown) ──────────────────────────

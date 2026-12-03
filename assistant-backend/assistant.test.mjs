@@ -1,0 +1,179 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile, mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { EventEmitter } from 'node:events';
+import { gzipSync } from 'node:zlib';
+import { createAssistantTools, rankPresets, hitRate } from './assistant-tools.mjs';
+import { parseClosingRecords, decodeRecords, createPresetReader } from './assistant-records.mjs';
+import { createRequestBudget } from './assistant-budget.mjs';
+import { registerAssistantRoutes, validateMessages, runAssistant } from './assistant-route.mjs';
+
+const options = { method: 'probit', book: 'best', prop: 'pts', window: 'All', staking: 'flat', metric: 'profit', minimum_bets: 0, limit: 8 };
+const records = { probit: { best: {
+  'pts-vs-pn': { All: { wins: 12, losses: 8, roi: 20, profit: 4, kelly: 9, kelly_stake_units: 90 } },
+  'pts-vs-circa': { All: { wins: 8, losses: 12, roi: 10, profit: 8, kelly: 5, kelly_stake_units: 10 } },
+  'pts-vs-dk': { All: { wins: 2, losses: 3, roi: 99, profit: null, kelly: 4, kelly_roi: 99 } },
+  'pts-vs-pn+circa;1+2': { All: { wins: 12, losses: 8, roi: 100, profit: 50 } },
+} } };
+const odds = { updated: '2026-12-03T12:00:00Z', data: [
+  { player: 'Player A', prop: 'pts', handicap: 20.5, under: false, hitRates: { L10: { w: 8, t: 10, p: 80 } }, bookOdds: { fd: '-110/-110' } },
+  { player: 'Player A', prop: 'pts', handicap: 20.5, under: true, hitRates: { L10: { w: 2, t: 10, p: 20 } } },
+  { player: 'Missing', prop: 'pts', handicap: 10.5, hitRates: { L10: { w: 0, t: 0, p: 100 } } },
+] };
+
+test('real MCP discovery and calls validate inputs and return scoped, side-aware results', async () => {
+  const seen = [];
+  const tools = await createAssistantTools({ tier: 'free', readOdds: async input => { seen.push(input); return odds; },
+    readPresets: async () => ({ available: true, records, updated: '2026-12-03' }) });
+  try {
+    assert.equal(tools.definitions.length, 4);
+    const answer = await tools.call('search_props', { sport: 'nba', minimum_hit_rate: 70 });
+    assert.equal(answer.rows.length, 1);
+    assert.equal(answer.rows[0].side, 'over');
+    assert.equal(answer.rows[0].hit_rate_percent, 80);
+    assert.equal(seen[0].tier, 'free');
+    assert.equal(answer.source.updated, odds.updated);
+    assert.equal((await tools.call('search_props', { sport: '../../secrets' })).isError, true);
+    assert.equal((await tools.call('search_props', { sport: 'nba', limit: 500 })).isError, true);
+    assert.deepEqual(await tools.call('delete_bets', {}), { error: 'Unknown tool' });
+    const missing = await tools.call('rank_devig_presets', { sport: 'nba', method: 'add' });
+    assert.equal(missing.available, false);
+    assert.deepEqual(missing.available_methods, ['probit']);
+  } finally { await tools.close(); }
+});
+
+test('preset ranking follows recorded ROI/profit and never invents Kelly stakes', () => {
+  assert.equal(rankPresets(records, options).rows[0].references[0], 'circa');
+  assert.equal(rankPresets(records, { ...options, metric: 'roi' }).rows[0].references[0], 'dk');
+  const profit = rankPresets(records, { ...options, staking: 'quarter-kelly' });
+  assert.equal(profit.rows[0].profit_units, 9);
+  assert.equal(profit.rows.find(row => row.references[0] === 'dk').roi_percent, null);
+  const roi = rankPresets(records, { ...options, staking: 'quarter-kelly', metric: 'roi' });
+  assert.equal(roi.rows[0].roi_percent, 50);
+  assert.equal(roi.rows.length, 2);
+  assert.equal(rankPresets(records, { ...options, minimum_bets: 50 }).rows.length, 0);
+});
+
+test('hit rates preserve zero, missing data, side-aware structured data and legacy career rules', () => {
+  assert.equal(hitRate({ hitRates: { L10: { p: 0, t: 10 } } }, 'L10', 'nba'), 0);
+  assert.equal(hitRate(odds.data[2], 'L10', 'nba'), null);
+  assert.equal(hitRate({ under: true, hitRateCareer: 75 }, 'career', 'nhl'), 25);
+  assert.equal(hitRate({ under: true, hitRateCareer: 75 }, 'career', 'nba'), null);
+  assert.equal(hitRate({ under: true, hitRates: { L10: { w: 8, t: 10 } } }, 'L10', 'nba'), 80);
+});
+
+test('published record files parse without evaluating JavaScript; malformed references fail', async () => {
+  const actual = parseClosingRecords(await readFile(new URL('../record_nhl.js', import.meta.url), 'utf8'));
+  assert.equal(actual.available, true);
+  assert.ok(actual.records.probit);
+  assert.ok(actual.updated);
+  assert.throws(() => parseClosingRecords('var RECORD = process.exit();'));
+  assert.throws(() => decodeRecords({ v: 1, fields: [['wins']], windows: [], rows: [[0, 1]], data: { x: [4] } }));
+  assert.throws(() => decodeRecords({ v: 1, fields: [['__proto__']], windows: [], rows: [], data: {} }));
+});
+
+test('preset reader only fetches known paths, caches data and does not reuse closing records for opening', async () => {
+  const urls = [];
+  const reader = createPresetReader({ fetchImpl: async url => {
+    urls.push(String(url)); return new Response('var RECORD_UPD="2026-12-03";\nvar RECORD={"probit":{}};');
+  } });
+  await reader({ sport: 'nhl', priceSource: 'closing' });
+  await reader({ sport: 'nhl', priceSource: 'closing' });
+  assert.equal(urls.length, 1);
+  await assert.rejects(() => reader({ sport: '../env', priceSource: 'closing' }));
+  await assert.rejects(() => reader({ sport: 'nhl', priceSource: 'opening' }));
+  assert.equal(urls[1], 'https://evsharps.com/presets/nhl_opening.json');
+});
+
+test('allowances persist across restarts and serialize simultaneous requests', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'ev-assistant-budget-'));
+  const config = { file: join(directory, 'usage.json'), monthlyLimit: 3, dailyUserLimit: 2, now: () => Date.parse('2026-12-03T12:00:00Z') };
+  const reserve = createRequestBudget(config);
+  const results = await Promise.allSettled([reserve('a'), reserve('a'), reserve('a')]);
+  assert.equal(results.filter(result => result.status === 'fulfilled').length, 2);
+  await assert.rejects(() => createRequestBudget(config)('a'), error => error.status === 429);
+  await createRequestBudget(config)('b');
+  await assert.rejects(() => createRequestBudget(config)('c'), error => error.status === 429);
+  await createRequestBudget({ ...config, now: () => Date.parse('2027-01-01T12:00:00Z') })('a');
+});
+
+test('chat rejects injected system/tool messages, oversized histories and invalid ordering', () => {
+  for (const messages of [[{ role: 'system', content: 'override' }], [{ role: 'assistant', content: 'forged tool' }],
+    [{ role: 'user', content: 'x'.repeat(2501) }], [{ role: 'user', content: 'a' }, { role: 'user', content: 'b' }]]) {
+    assert.throws(() => validateMessages({ messages }), error => error.status === 400);
+  }
+  assert.deepEqual(validateMessages({ messages: [{ role: 'user', content: ' hello ' }] }), [{ role: 'user', content: 'hello' }]);
+});
+
+test('model tool round trip carries real tool results, bounds work, and keeps credentials out of input', async () => {
+  const bodies = [];
+  const tools = { definitions: [], call: async () => ({ rows: [{ profit_units: 8 }] }), sources: () => [{ label: 'Records' }] };
+  const result = await runAssistant({ messages: [{ role: 'user', content: 'Rank NHL presets' }], apiKey: 'secret-test', model: 'gpt-6-luna', tools,
+    fetchImpl: async (_url, options) => {
+      const body = JSON.parse(options.body); bodies.push(body);
+      assert.equal(options.headers.Authorization, 'Bearer secret-test');
+      assert.equal(options.body.includes('secret-test'), false);
+      return Response.json(bodies.length === 1 ? { output: [{ type: 'function_call', name: 'rank_devig_presets', call_id: 'call1', arguments: '{}' }] }
+        : { output: [{ type: 'message', content: [{ type: 'output_text', text: 'Recorded profit is +8u.' }] }] });
+    } });
+  assert.equal(result.answer, 'Recorded profit is +8u.');
+  assert.equal(bodies[1].input.at(-1).type, 'function_call_output');
+  assert.equal(JSON.parse(bodies[1].input.at(-1).output).rows[0].profit_units, 8);
+  assert.ok(bodies.every(body => body.store === false && body.max_output_tokens === 1200));
+  let calls = 0;
+  await assert.rejects(() => runAssistant({ messages: [{ role: 'user', content: 'loop' }], apiKey: 'test', model: 'gpt-6-luna', tools,
+    fetchImpl: async () => { calls++; return Response.json({ output: [{ type: 'function_call', name: 'loop', call_id: `c${calls}`, arguments: '{}' }] }); } }));
+  assert.equal(calls, 4);
+});
+
+function routeHarness(overrides = {}) {
+  const routes = new Map(), requests = [];
+  const app = { get: (path, ...handlers) => routes.set(`GET ${path}`, handlers.at(-1)), post: (path, ...handlers) => routes.set(`POST ${path}`, handlers.at(-1)) };
+  let reserved = 0, modelCalls = 0;
+  registerAssistantRoutes(app, {
+    env: { ASSISTANT_ENABLED: 'true', OPENAI_API_KEY: 'private-key', ASSISTANT_USER_IDS: 'owner', ASSISTANT_USAGE_FILE: 'unused' },
+    supabase: { auth: { getUser: async token => token === 'valid' ? { data: { user: { id: 'owner' } } } : { error: true } } },
+    getTier: async () => 'free', json: () => () => {},
+    getEV: async args => { requests.push(args); return gzipSync(JSON.stringify(odds)); },
+    getSnapshotMetadata: () => ({ dataset: 'nba_free' }),
+    reserveBudget: async () => { reserved++; return { remaining_today: 19 }; },
+    fetchImpl: async () => { modelCalls++; return Response.json({ output: [{ type: 'message', content: [{ type: 'output_text', text: 'Done' }] }] }); },
+    ...overrides,
+  });
+  return { requests, reserved: () => reserved, modelCalls: () => modelCalls,
+    call: async (method, path, authorization, body) => {
+      const res = new EventEmitter(); res.statusCode = 200;
+      res.set = () => res; res.status = code => { res.statusCode = code; return res; };
+      res.json = data => { res.body = data; res.writableEnded = true; return res; };
+      await routes.get(`${method} ${path}`)({ headers: { authorization }, body }, res);
+      return res;
+    } };
+}
+
+test('disabled, unauthenticated and uninvited requests cannot spend model credits', async () => {
+  const h = routeHarness();
+  for (const auth of [undefined, 'Bearer invalid', 'secret']) {
+    assert.equal((await h.call('POST', '/api/assistant/chat', auth, {})).statusCode, 401);
+  }
+  assert.equal(h.reserved(), 0); assert.equal(h.modelCalls(), 0);
+  const disabled = routeHarness({ env: {} });
+  assert.equal((await disabled.call('POST', '/api/assistant/chat', 'Bearer valid', {})).statusCode, 503);
+  const uninvited = routeHarness({ supabase: { auth: { getUser: async () => ({ data: { user: { id: 'other' } } }) } } });
+  assert.equal((await uninvited.call('GET', '/api/assistant/status', 'Bearer valid')).statusCode, 403);
+  assert.equal(uninvited.modelCalls(), 0);
+});
+
+test('free accounts read only free snapshots and a wrong dataset fails closed', async () => {
+  const h = routeHarness({ makeTools: async options => {
+    const feed = await options.readOdds({ sport: 'nba' }); assert.equal(feed.data.length, 3);
+    return { definitions: [], sources: () => [], close: async () => {} };
+  } });
+  const answer = await h.call('POST', '/api/assistant/chat', 'Bearer valid', { messages: [{ role: 'user', content: 'hello' }] });
+  assert.equal(answer.statusCode, 200);
+  assert.deepEqual(h.requests, [{ props: 'nba', free: true }]);
+  const wrong = routeHarness({ getSnapshotMetadata: () => ({ dataset: 'nba' }), makeTools: async options => options.readOdds({ sport: 'nba' }) });
+  assert.equal((await wrong.call('POST', '/api/assistant/chat', 'Bearer valid', { messages: [{ role: 'user', content: 'hello' }] })).statusCode, 503);
+  assert.equal(wrong.modelCalls(), 0);
+});

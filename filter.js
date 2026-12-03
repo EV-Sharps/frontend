@@ -900,7 +900,7 @@ if (methodInit) {
 	methodInit.value = METHOD;
 	methodInit.addEventListener("change", (event) => {
 		METHOD = event.target.value;
-		setUrlParams({method: METHOD});
+		setUrlParams({method: PAGE === "cheat" ? METHOD || "worst" : METHOD});
 
 		if (PAGE === "heatmap") {
 			init();

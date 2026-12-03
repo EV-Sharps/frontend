@@ -2,6 +2,7 @@
 let DEV_WINDOW = "All";
 let DEV_PRICE_SOURCE = 'closing';
 let DEV_STAKING = 'flat';
+let DEV_METRIC = 'roi';
 const OPENING_PRESET_CACHE = new Map();
 
 function presetFeed(page = PAGE, sport = SPORT) {
@@ -78,8 +79,9 @@ function getPresetRecordSource() {
 		status: entry.report.available ? 'ready' : 'unavailable', records: entry.report.available ? entry.report.records : null };
 }
 
-function presetRecordStats(stats, staking = 'flat') {
+function presetRecordStats(stats, staking = 'flat', metric = 'roi') {
 	const number = value => value == null || typeof value === 'boolean' || String(value).trim() === '' ? null : Number(value);
+	const profit = number(stats?.profit);
 	const kelly = number(stats?.kelly), kellyStakeUnits = number(stats?.kelly_stake_units);
 	const isKelly = staking === 'quarter-kelly';
 	// Legacy kelly_roi is profit per 100 bets. Only actual settled stakes can yield ROI.
@@ -88,18 +90,32 @@ function presetRecordStats(stats, staking = 'flat') {
 		: number(stats?.roi);
 	const wins = number(stats?.wins ?? stats?.w), losses = number(stats?.losses ?? stats?.l);
 	const pushes = number(stats?.pushes ?? 0);
-	const hasRecord = Number.isFinite(roi) && Number.isFinite(wins) && Number.isFinite(losses) && wins >= 0 && losses >= 0
+	const value = metric === 'profit' ? isKelly ? kelly : profit : roi;
+	const hasRecord = Number.isFinite(value) && Number.isFinite(wins) && Number.isFinite(losses) && wins >= 0 && losses >= 0
 		&& (isKelly ? Number.isFinite(pushes) && pushes >= 0 && wins + losses + pushes > 0 : wins + losses > 0);
-	return { hasRecord, roi: hasRecord ? roi : null, wins: hasRecord ? wins : null, losses: hasRecord ? losses : null,
-		profit: hasRecord ? stats.profit : null, kelly: hasRecord ? kelly : null,
+	return { hasRecord, roi: hasRecord && Number.isFinite(roi) ? roi : null, wins: hasRecord ? wins : null, losses: hasRecord ? losses : null,
+		profit: hasRecord && Number.isFinite(profit) ? profit : null, kelly: hasRecord && Number.isFinite(kelly) ? kelly : null,
 		kellyStakeUnits: hasRecord && Number.isFinite(kellyStakeUnits) ? kellyStakeUnits : null };
+}
+
+function presetMetricValue(row) {
+	const value = (row.metric || DEV_METRIC) === 'profit' ? row.staking === 'quarter-kelly' ? row.kelly : row.profit : row.roi;
+	return row.hasRecord && Number.isFinite(value) ? value : null;
+}
+
+function comparePresetMetrics(a, b) {
+	const first = presetMetricValue(a), second = presetMetricValue(b);
+	return Number(second !== null) - Number(first !== null) || (first !== null && second !== null ? second - first : 0);
 }
 
 function presetMetricLabel(row) {
 	if (!row.hasRecord) return row.staking === 'quarter-kelly'
 		? `No ${row.recordWindow === 'All' ? '' : `${row.recordWindow} `}¼ Kelly data`
 		: row.recordWindow === 'All' ? 'No record data' : `No ${row.recordWindow} data`;
-	return `${row.roi > 0 ? '+' : ''}${row.roi.toLocaleString('en-US', { maximumFractionDigits: 2 })}% ROI`;
+	const value = presetMetricValue(row);
+	if (value === null) return 'No total profit data';
+	const suffix = (row.metric || DEV_METRIC) === 'profit' ? 'u' : '% ROI';
+	return `${value > 0 ? '+' : ''}${value.toLocaleString('en-US', { maximumFractionDigits: 2 })}${suffix}`;
 }
 
 function presetProfitLabel(row) {
@@ -110,6 +126,7 @@ function presetProfitLabel(row) {
 function presetKellyTitle(row) {
 	if (row.staking !== 'quarter-kelly') return '';
 	if (!row.hasRecord) return 'Kelly ROI is unavailable without a positive total of settled stakes.';
+	if (!(row.kellyStakeUnits > 0)) return `¼ Kelly: ${presetProfitLabel(row)} net profit. Total settled stake is unavailable, so ROI cannot be shown.`;
 	return `¼ Kelly: ${presetProfitLabel(row)} net profit on ${row.kellyStakeUnits.toLocaleString('en-US', { maximumFractionDigits: 2 })}u settled stake. Fixed 100u bankroll; no compounding.`;
 }
 
@@ -130,12 +147,18 @@ function presetModeDescription() {
 }
 
 function syncPresetModeControls() {
+	const values = { prices: DEV_PRICE_SOURCE, staking: DEV_STAKING, metric: DEV_METRIC };
+	const titles = { prices: 'Preset prices', staking: 'Preset staking', metric: 'Rank and display presets by ROI or total profit in units' };
 	document.querySelectorAll('[data-preset-mode]').forEach(select => {
-		select.value = select.dataset.presetMode === 'prices' ? DEV_PRICE_SOURCE : DEV_STAKING;
+		select.value = values[select.dataset.presetMode];
+	});
+	document.querySelectorAll('.dev-metric-switch').forEach(group => {
+		group.dataset.metric = DEV_METRIC;
+		group.querySelectorAll('input').forEach(input => { input.checked = input.value === DEV_METRIC; });
 	});
 	const note = presetModeDescription();
 	document.querySelectorAll('#dev-picker-row [data-preset-mode]').forEach(select => {
-		select.title = [select.dataset.presetMode === 'prices' ? 'Preset prices' : 'Preset staking', note].filter(Boolean).join(' · ');
+		select.title = [titles[select.dataset.presetMode], note].filter(Boolean).join(' · ');
 	});
 	document.querySelectorAll('[data-preset-mode-note]').forEach(element => {
 		element.textContent = note; element.hidden = !note;
@@ -146,11 +169,14 @@ function syncPresetModeControls() {
 }
 
 function refreshPresetViews() {
+	const focusedMetric = document.activeElement?.closest('.dev-metric-switch');
+	const focusedId = focusedMetric?.id;
 	if (typeof initDevPicker === 'function') initDevPicker(getTopDevigs(BOOK || 'best'));
 	const modal = document.getElementById('preloads-modal');
 	const container = document.getElementById('preloads-list-container');
 	if (modal?.style.display === 'flex' && container) renderPreloadsList(container, getTopDevigs(), ({ tds: 'attd', ftd: 'ftd', fgs: 'fgs', fb: 'fb' })[PAGE] || 'atgs');
 	syncPresetModeControls();
+	if (focusedId) document.getElementById(focusedId)?.querySelector('input:checked')?.focus({ preventScroll: true });
 }
 
 function ensureOpeningPresets({ retry = false } = {}) {
@@ -175,6 +201,7 @@ function ensureOpeningPresets({ retry = false } = {}) {
 function setPresetMode(kind, value) {
 	if (kind === 'prices' && ['closing', 'opening'].includes(value)) DEV_PRICE_SOURCE = value;
 	else if (kind === 'staking' && ['flat', 'quarter-kelly'].includes(value)) DEV_STAKING = value;
+	else if (kind === 'metric' && ['roi', 'profit'].includes(value)) DEV_METRIC = value;
 	else return;
 	if (DEV_PRICE_SOURCE === 'opening') ensureOpeningPresets();
 	refreshPresetViews();
@@ -184,10 +211,32 @@ function appendPresetModeControls(container, prefix) {
 	const controls = document.createElement('div');
 	controls.className = 'dev-preset-modes';
 	for (const [kind, label, choices] of [['prices', 'Prices', [['closing', 'Close'], ['opening', 'Open']]],
-		['staking', 'Staking', [['flat', 'Flat 1u'], ['quarter-kelly', '¼ Kelly']]]]) {
+		['staking', 'Staking', [['flat', 'Flat 1u'], ['quarter-kelly', '¼ Kelly']]],
+		['metric', 'Rank by', [['roi', 'ROI'], ['profit', 'Profit']]]]) {
+		if (kind === 'metric') {
+			const group = document.createElement('div');
+			group.id = `${prefix}-metric`;
+			group.className = 'dev-metric-switch';
+			group.dataset.metric = DEV_METRIC;
+			group.setAttribute('role', 'radiogroup');
+			group.setAttribute('aria-label', 'Rank presets by');
+			group.setAttribute('aria-describedby', `${prefix}-note`);
+			for (const [value, text] of choices) {
+				const option = document.createElement('label');
+				const input = document.createElement('input');
+				input.type = 'radio'; input.name = `${prefix}-metric`; input.value = value;
+				input.checked = value === DEV_METRIC;
+				input.addEventListener('change', () => { if (input.checked) setPresetMode(kind, value); });
+				const name = document.createElement('span'); name.textContent = text;
+				option.append(input, name); group.appendChild(option);
+			}
+			controls.appendChild(group);
+			continue;
+		}
 		const wrapper = document.createElement('label');
 		wrapper.htmlFor = `${prefix}-${kind}`;
 		wrapper.className = 'dev-preset-control';
+		wrapper.dataset.presetControl = kind;
 		const name = document.createElement('span'); name.textContent = label;
 		const select = document.createElement('select');
 		select.id = wrapper.htmlFor; select.dataset.presetMode = kind;
@@ -543,7 +592,7 @@ function getTopDevigs(bookArg = null) {
 		if (!devigs) continue;
 		for (const devigKey in devigs) {
 			const stats = devigs[devigKey]?.[DEV_WINDOW];
-			const resolved = presetRecordStats(DEV_PRICE_SOURCE === 'opening' && DEV_STAKING === 'quarter-kelly' && !source.kelly_available ? null : stats, DEV_STAKING);
+			const resolved = presetRecordStats(DEV_PRICE_SOURCE === 'opening' && DEV_STAKING === 'quarter-kelly' && !source.kelly_available ? null : stats, DEV_STAKING, DEV_METRIC);
 			const parts = devigKey.split("-vs-");
 			const originalProp = parts[0] || devigKey;
 			const prop = SPORT === "nba" && originalProp === "1st pts" ? "fb" : originalProp;
@@ -568,11 +617,12 @@ function getTopDevigs(bookArg = null) {
 				recordWindow: DEV_WINDOW,
 				priceSource: DEV_PRICE_SOURCE,
 				staking: DEV_STAKING,
+				metric: DEV_METRIC,
 				...resolved,
 			});
 		}
 	}
-	list.sort((a,b) => Number(b.hasRecord) - Number(a.hasRecord) || (a.hasRecord ? b.roi - a.roi : 0));
+	list.sort(comparePresetMetrics);
 	return list;
 }
 
@@ -722,7 +772,7 @@ function renderPreloadsList(container, items, prop = "atgs") {
 			return;
 		}
 
-		filtered.sort((a,b) => Number(b.hasRecord) - Number(a.hasRecord) || (a.hasRecord ? b.roi - a.roi : 0)).forEach((it, idx) => {
+		filtered.sort(comparePresetMetrics).forEach((it, idx) => {
 			const row = document.createElement("div");
 			row.classList.add("preload-row");
 			row.style.display = "flex";
@@ -733,7 +783,7 @@ function renderPreloadsList(container, items, prop = "atgs") {
 
 			let [p,d] = (it.devig || "").split("-vs-");
 			const bookLabel = it.book ? it.book.toUpperCase() : "";
-			const profitLabel = presetProfitLabel(it);
+			const profitLabel = (it.metric || DEV_METRIC) === 'roi' ? presetProfitLabel(it) : '';
 			const recordMarkup = it.hasRecord
 				? `<div style="font-weight:600">${escapeHtml(presetMetricLabel(it))}${profitLabel ? ` <span class="dev-profit" title="${escapeHtml(presetKellyTitle(it))}">${escapeHtml(profitLabel)}</span>` : ''}</div><div style="font-size:.8rem;color:#666">${it.wins}W - ${it.losses}L</div>`
 				: `<div style="font-size:.85rem;color:#666">${escapeHtml(presetMetricLabel(it))}</div>`;
@@ -798,6 +848,7 @@ function renderPreloadsList(container, items, prop = "atgs") {
 	// update when controls change
 	[minSelect, propSelect, bookSelect].forEach(el => {
 		el.addEventListener("change", () => {
+			preloadSelection = { minimum: minSelect.value, book: bookSelect.value, prop: propSelect.value };
 			buildList(Number(minSelect.value || 20), propSelect.value || "all", bookSelect.value || "all");
 		});
 	});

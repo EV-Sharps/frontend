@@ -19,6 +19,7 @@ function loadOddsFormatter(format = 'american', page = 'nfl') {
 	context.CURR_USER = { metadata: { odds_format: format } };
 	context.isStackedOddsCell = () => false;
 	context.resolveLink = link => link;
+	vm.runInContext(source.slice(source.indexOf('function liveNflMainMarket('), source.indexOf('function liveNflMainIdentity(')), context);
 	vm.runInContext(source.slice(source.indexOf('function oddsAmericanToDecimal('), source.indexOf('function supportsOddsViews(')), context);
 	vm.runInContext(source.slice(source.indexOf('function numFrom('), source.indexOf('const LIQUIDITY_BOOKS =')), context);
 	vm.runInContext(source.slice(source.indexOf('const evOddsFormatter ='), source.indexOf('const oddsFormatter =')) + '\nglobalThis.formatOdds = evOddsFormatter;', context);
@@ -371,13 +372,8 @@ test('Ordinary books retain EV highlighting and missing selections or fair value
 	}
 });
 
-test('Odds highlighting follows the fee registry without enabling currently disabled commissions', () => {
+test('ProphetX odds highlighting includes its registered commission', () => {
 	const context = loadOddsFormatter();
-	for (const stackedOdds of [false, true]) {
-		assert.equal(greenPrices(formatOdds(context, { book: 'px', fairVal: 450, stackedOdds })), 1,
-			'PX keeps its current unregistered fee behavior');
-	}
-	vm.runInContext('BOOK_FEE_FUNCTIONS.px = addPXFee;', context);
 	for (const stackedOdds of [false, true]) {
 		assert.equal(greenPrices(formatOdds(context, { book: 'px', fairVal: 450, stackedOdds })), 0,
 			'A registered PX fee makes +456 effectively +446');
@@ -396,4 +392,91 @@ test('Decimal display keeps raw odds while EV highlighting still uses effective 
 			assert.equal(greenPrices(output), fairVal === 400 ? 1 : 0);
 		}
 	}
+});
+
+test('Novig pregame fees add entry cost and conservatively round effective odds', () => {
+	for (const page of ['nba', 'nfl', 'nhl', 'atgs', 'tds', 'dingers', 'main', 'parlays']) {
+		const context = load(page);
+		// 100 $1-payout contracts at 50 cents cost $50.75 and still pay $100.
+		assert.equal(context.addNovigFee('+100'), '-104', page);
+		assert.equal(context.addNovigFee('+200/-200'), '194/-207', page);
+		assert.equal(context.addNovigFee('+300'), '291', page);
+		assert.equal(context.addNovigFee('+102'), '-102', page);
+		assert.equal(context.addNovigFee('+104'), '100', page);
+	}
+	const context = load('live');
+	assert.equal(context.addNovigFee('+100'), '-107', 'Live uses the 0.06 coefficient');
+	assert.equal(context.addNovigFee('+100', {}, 'nba'), '-104', 'Explicit quote page controls the fee');
+	for (const raw of ['', '-', '/', '-/-', '0', 'NaN', 'Infinity', '100abc']) {
+		assert.equal(context.addNovigFee(raw), raw, `Unavailable or invalid price: ${raw}`);
+	}
+	assert.equal(load().addNovigFee('+200/-'), '194/-');
+	assert.equal(load().addNovigFee('-/-200'), '-/-207');
+});
+
+test('Novig pregame fee respects archived dates and the midnight Eastern cutoff', () => {
+	const context = load('analysis');
+	for (const date of ['2026-11-30', '2026-12-01T04:59:59Z']) {
+		assert.equal(context.addNovigFee('+200/-200', { date }), '+200/-200', date);
+		assert.equal(context.addNovigFee('+200/-200', { dt: date }), '+200/-200', date);
+	}
+	for (const date of ['2026-12-01', '2026-12-01T05:00:00Z', '2026-12-02']) {
+		assert.equal(context.addNovigFee('+200/-200', { date }), '194/-207', date);
+	}
+	context.DATE = '2026-11-30';
+	assert.equal(context.addNovigFee('+100'), '+100', 'Historical page date is the fallback');
+	assert.equal(context.addNovigFee('+100', { dt: '2026-12-01' }), '-104', 'Row date takes priority');
+	assert.equal(context.addNovigFee('+100', { date: '2026-11-30' }, 'live'), '-107',
+		'The new pregame cutoff does not turn off existing live fees');
+});
+
+test('Novig best-book selection and saved quotes use fees exactly once', () => {
+	const context = load('nba');
+	const prices = Object.freeze({ nv: '+200/-200', fd: '+195/-205' });
+	const row = Object.freeze({ book: 'nv', line: 200, bookOdds: prices,
+		date: '2026-12-01', prop: 'pts', handicap: 25.5, game: 'bos @ ny', under: false });
+	const original = JSON.stringify(row);
+	assert.equal(context.highestOver(prices, [], 0, '', false, row).book, 'fd');
+	assert.equal(context.highestOver(prices, [], 0, '', true, row).book, 'fd');
+	assert.equal(context.highestOver(prices, [], 0, 'nv', false, row).value, 194);
+	assert.equal(context.highestOver(prices, ['fd'], 0, '', true, row).value, -207);
+	assert.equal(context.highestOver(prices, [], 0, '', false, { date: '2026-11-30' }).book, 'nv');
+	assert.equal(context.highestOver({ nv: '+200' }, [], 0, '', true, row).book, null);
+	assert.deepEqual(plain(context.displayedBestBookQuote(row)), { book: 'nv', line: 194 });
+	assert.equal(context.watchlistQuote(row).odds, 194);
+	assert.equal(context.watchlistQuote({ ...row, under: true }).odds, -207);
+	assert.equal(context.displayedBestBookQuote({ ...row, line: 194 }).line, 194);
+	assert.equal(JSON.stringify(row), original, 'Reference prices remain raw and unchanged');
+});
+
+test('Novig highlights use after-fee EV on both sides while displaying raw prices', () => {
+	const context = loadOddsFormatter();
+	for (const stackedOdds of [false, true]) {
+		for (const under of [false, true]) {
+			const options = { book: 'nv', odds: under ? '-200/+200' : '+200/-200', under,
+				stackedOdds, date: '2026-12-01' };
+			const output = formatOdds(context, { ...options, fairVal: 195 });
+			assert.match(output, /\+200/);
+			assert.equal(greenPrices(output), 0, 'Raw +200 is below fair +195 after the fee');
+			assert.equal(greenPrices(formatOdds(context, { ...options, fairVal: 190 })), 1);
+			assert.equal(greenPrices(formatOdds(context, { ...options, date: '2026-11-30', fairVal: 195 })), 1);
+		}
+	}
+});
+
+test('Parlay straight-leg offers replace stale fee-free server estimates without double charging', () => {
+	const context = load('parlays');
+	context.market = 'nba';
+	context.validPrice = price => Number.isFinite(Number(price)) && Math.abs(Number(price)) >= 100;
+	context.currentPrice = (quote, side) => context.validPrice(quote?.[side]) ? Number(quote[side]) : null;
+	const parlays = fs.readFileSync(path.join(__dirname, '../parlays.js'), 'utf8');
+	vm.runInContext(parlays.slice(parlays.indexOf('  function currentOfferPrice('), parlays.indexOf('  function liquidityAmount(')), context);
+	const quote = Object.freeze({ over: 200, under: -200, bet_over: 200, bet_under: -200,
+		updated_at: '2026-12-01T12:00:00Z' });
+	assert.equal(context.currentOfferPrice(quote, 'nv'), 194);
+	assert.equal(context.currentOfferPrice(quote, 'nv', 'under'), -207);
+	assert.equal(context.currentOfferPrice({ ...quote, bet_over: 194 }, 'nv'), 194);
+	assert.equal(context.currentOfferPrice({ ...quote, updated_at: '2026-11-30T12:00:00Z' }, 'nv'), 200);
+	assert.equal(context.currentOfferPrice(quote, 'fd'), 200);
+	assert.equal(context.currentOfferPrice({ under: -200 }, 'nv'), null);
 });

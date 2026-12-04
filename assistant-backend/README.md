@@ -1,14 +1,14 @@
 # Website assistant beta
 
 `assistant.html` is the Ask AI page. The Express route validates the existing
-Supabase login, checks an explicit tester allowlist, reserves a usage allowance,
+Supabase login, checks admin/Sharp access on the server, reserves a usage allowance,
 then calls the OpenAI Responses API. An MCP client and server communicate inside
 the API process using the official SDK. No public MCP endpoint or extra host is
 needed for this website chat.
 
 Four read-only tools search NBA/NHL props, discover market codes, compare
 NBA/NHL/NFL preset records, and explain site terms. Prop tools use the existing
-free/Sharp feed selection and verify snapshot metadata. Preset tools read the
+Sharp feeds and verify snapshot metadata. Preset tools read the
 published opening/closing records, including additive and multiplicative methods
 where available. Responses contain source links and source timestamps. No bets,
 account changes, or table changes are performed.
@@ -22,9 +22,9 @@ account changes, or table changes are performed.
 4. Install local source with `python assistant-backend/integrate.py ../api --apply`,
    then run `npm install` inside the API checkout to update its lockfile.
 5. Add the values from `.env.example` to the **API service's** environment. Set
-   `OPENAI_API_KEY` to a project API key. Set `ASSISTANT_USER_IDS` to your Supabase
-   Authentication user ID (Supabase dashboard > Authentication > Users > your
-   signed-in account > User UID). Choose a private, writable `ASSISTANT_USAGE_FILE`
+   `OPENAI_API_KEY` to a project API key. Keep `ASSISTANT_ACCESS_MODE=admin` for
+   private testing with Supabase user `fdbcf9b5-1350-415c-99cd-87440fbaa164`.
+   Choose a private, writable `ASSISTANT_USAGE_FILE`
    outside the frontend, e.g. `./data/assistant-usage.json` for local use.
 6. Set `ASSISTANT_ENABLED=true`, start the API at localhost:5001 as usual, and
    serve this frontend checkout. Open `/assistant.html` and sign in.
@@ -33,6 +33,21 @@ The integration does not enable the assistant, create credentials, modify
 account billing, start a service, or deploy changes. It defaults to unavailable
 unless every required setting is present. Never put API keys in the frontend,
 browser storage, a prompt, or a committed `.env` file.
+
+## Access
+
+The default `admin` mode admits only Supabase user
+`fdbcf9b5-1350-415c-99cd-87440fbaa164`, with Sharp data access for testing.
+All other accounts are blocked, including paying Sharp members. Both the status
+and chat endpoints validate the login before checking access. Rejected requests
+do not reserve quota, initialize MCP tools, or call OpenAI.
+
+When ready to launch, explicitly set `ASSISTANT_ACCESS_MODE=sharp` on the API
+service and restart it. This admits the admin plus accounts whose server-side
+profile tier is `sharp`; free and Analyst accounts remain blocked. Membership
+is checked on every request, including after a downgrade. Invalid access modes
+disable the assistant. The old `ASSISTANT_USER_IDS` setting no longer grants
+access and can be removed.
 
 ## Pro credits and API access
 
@@ -65,10 +80,10 @@ project's spend controls before expanding access.
 Use **one API replica** and put `ASSISTANT_USAGE_FILE` on a persistent volume.
 Reservations are serialized and written atomically. A corrupt or unwritable
 ledger fails closed. Multiple processes/replicas require a transactional shared
-quota store before rollout. An empty tester list never means public access.
+quota store before rollout. Omitting the access mode keeps access admin-only.
 
 Deploy the frontend and API changes together, with the API initially disabled.
-Configure the key, volume, and tester IDs in Railway, then enable the beta. The
+Configure the key, volume, and `ASSISTANT_ACCESS_MODE=admin` in Railway, then enable the beta. The
 existing API `SITE` setting must point to the deployed frontend so preset files
 can be fetched. Restart the API after changing feature settings.
 
@@ -81,7 +96,7 @@ only links returned by the server's tools are displayed as sources.
 ## Verification
 
 - `npm test` in this directory exercises real MCP discovery/calls, argument
-  validation, recorded metrics, free-feed access, login/allowlist gating, model
+  validation, recorded metrics, Sharp-feed access, admin/Sharp gating, model
   tool loops, and persistent allowances using mocked model responses.
 - `python -B tests/assistant-browser.py` in the frontend exercises desktop/mobile
   chat, sign-in, errors/retry, source links, and clearing history on sign-out.

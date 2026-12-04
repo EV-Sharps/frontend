@@ -128,52 +128,122 @@ test('model tool round trip carries real tool results, bounds work, and keeps cr
   assert.equal(calls, 4);
 });
 
+const adminId = 'fdbcf9b5-1350-415c-99cd-87440fbaa164';
+const enabledEnv = { ASSISTANT_ENABLED: 'true', OPENAI_API_KEY: 'private-key', ASSISTANT_USAGE_FILE: 'unused' };
+const question = { messages: [{ role: 'user', content: 'hello' }] };
+const signedInAs = (id, metadata = {}) => ({ auth: { getUser: async () => ({ data: { user: { id, user_metadata: metadata } } }) } });
+
 function routeHarness(overrides = {}) {
   const routes = new Map(), requests = [];
   const app = { get: (path, ...handlers) => routes.set(`GET ${path}`, handlers.at(-1)), post: (path, ...handlers) => routes.set(`POST ${path}`, handlers.at(-1)) };
-  let reserved = 0, modelCalls = 0;
+  let reserved = 0, modelCalls = 0, toolInits = 0;
+  const makeTools = overrides.makeTools || createAssistantTools;
   registerAssistantRoutes(app, {
-    env: { ASSISTANT_ENABLED: 'true', OPENAI_API_KEY: 'private-key', ASSISTANT_USER_IDS: 'owner', ASSISTANT_USAGE_FILE: 'unused' },
-    supabase: { auth: { getUser: async token => token === 'valid' ? { data: { user: { id: 'owner' } } } : { error: true } } },
+    env: enabledEnv,
+    supabase: { auth: { getUser: async token => token === 'valid' ? { data: { user: { id: adminId } } } : { error: true } } },
     getTier: async () => 'free', json: () => () => {},
     getEV: async args => { requests.push(args); return gzipSync(JSON.stringify(odds)); },
-    getSnapshotMetadata: () => ({ dataset: 'nba_free' }),
+    getSnapshotMetadata: () => ({ dataset: 'nba' }),
     reserveBudget: async () => { reserved++; return { remaining_today: 19 }; },
     fetchImpl: async () => { modelCalls++; return Response.json({ output: [{ type: 'message', content: [{ type: 'output_text', text: 'Done' }] }] }); },
     ...overrides,
+    makeTools: async options => { toolInits++; return makeTools(options); },
   });
-  return { requests, reserved: () => reserved, modelCalls: () => modelCalls,
-    call: async (method, path, authorization, body) => {
+  return { requests, reserved: () => reserved, modelCalls: () => modelCalls, toolInits: () => toolInits,
+    call: async (method, path, authorization, body, headers = {}) => {
       const res = new EventEmitter(); res.statusCode = 200;
       res.set = () => res; res.status = code => { res.statusCode = code; return res; };
       res.json = data => { res.body = data; res.writableEnded = true; return res; };
-      await routes.get(`${method} ${path}`)({ headers: { authorization }, body }, res);
+      await routes.get(`${method} ${path}`)({ headers: { ...headers, authorization }, body }, res);
       return res;
     } };
 }
 
-test('disabled, unauthenticated and uninvited requests cannot spend model credits', async () => {
+function assertNoUsage(h) {
+  assert.equal(h.reserved(), 0);
+  assert.equal(h.modelCalls(), 0);
+  assert.equal(h.toolInits(), 0);
+  assert.deepEqual(h.requests, []);
+}
+
+test('disabled and unauthenticated requests cannot spend model credits', async () => {
   const h = routeHarness();
   for (const auth of [undefined, 'Bearer invalid', 'secret']) {
-    assert.equal((await h.call('POST', '/api/assistant/chat', auth, {})).statusCode, 401);
+    assert.equal((await h.call('GET', '/api/assistant/status', auth)).statusCode, 401);
+    assert.equal((await h.call('POST', '/api/assistant/chat', auth, question)).statusCode, 401);
   }
-  assert.equal(h.reserved(), 0); assert.equal(h.modelCalls(), 0);
-  const disabled = routeHarness({ env: {} });
-  assert.equal((await disabled.call('POST', '/api/assistant/chat', 'Bearer valid', {})).statusCode, 503);
-  const uninvited = routeHarness({ supabase: { auth: { getUser: async () => ({ data: { user: { id: 'other' } } }) } } });
-  assert.equal((await uninvited.call('GET', '/api/assistant/status', 'Bearer valid')).statusCode, 403);
-  assert.equal(uninvited.modelCalls(), 0);
+  assertNoUsage(h);
+  for (const env of [{}, { ...enabledEnv, ASSISTANT_ACCESS_MODE: 'public' }, { ...enabledEnv, ASSISTANT_ENABLED: 'false' }]) {
+    const disabled = routeHarness({ env });
+    assert.equal((await disabled.call('GET', '/api/assistant/status', 'Bearer valid')).body.available, false);
+    assert.equal((await disabled.call('POST', '/api/assistant/chat', 'Bearer valid', question)).statusCode, 503);
+    assertNoUsage(disabled);
+  }
 });
 
-test('free accounts read only free snapshots and a wrong dataset fails closed', async () => {
-  const h = routeHarness({ makeTools: async options => {
+test('only the specified admin can test by default or in explicit admin mode, regardless of the old tester list', async () => {
+  for (const mode of [undefined, 'admin']) {
+    for (const tier of ['free', 'analyst', 'sharp']) {
+      const h = routeHarness({
+        env: { ...enabledEnv, ASSISTANT_ACCESS_MODE: mode, ASSISTANT_USER_IDS: 'other' },
+        supabase: signedInAs('other', { role: 'admin', tier: 'sharp' }), getTier: async () => tier,
+      });
+      assert.equal((await h.call('GET', '/api/assistant/status', 'Bearer valid')).statusCode, 403);
+      const answer = await h.call('POST', '/api/assistant/chat', 'Bearer valid', { ...question, user_id: adminId, tier: 'sharp' }, { tier: 'sharp' });
+      assert.equal(answer.statusCode, 403);
+      assert.match(answer.body.error, /admin testing/);
+      assertNoUsage(h);
+    }
+  }
+});
+
+test('the verified admin can test with Sharp data without needing a paid subscription; wrong datasets fail closed', async () => {
+  const h = routeHarness({ getTier: async () => { throw new Error('Admin should not require a subscription'); }, makeTools: async options => {
+    assert.equal(options.tier, 'sharp');
     const feed = await options.readOdds({ sport: 'nba' }); assert.equal(feed.data.length, 3);
     return { definitions: [], sources: () => [], close: async () => {} };
   } });
-  const answer = await h.call('POST', '/api/assistant/chat', 'Bearer valid', { messages: [{ role: 'user', content: 'hello' }] });
+  assert.equal((await h.call('GET', '/api/assistant/status', 'Bearer valid')).body.available, true);
+  const answer = await h.call('POST', '/api/assistant/chat', 'Bearer valid', question);
   assert.equal(answer.statusCode, 200);
-  assert.deepEqual(h.requests, [{ props: 'nba', free: true }]);
-  const wrong = routeHarness({ getSnapshotMetadata: () => ({ dataset: 'nba' }), makeTools: async options => options.readOdds({ sport: 'nba' }) });
-  assert.equal((await wrong.call('POST', '/api/assistant/chat', 'Bearer valid', { messages: [{ role: 'user', content: 'hello' }] })).statusCode, 503);
+  assert.deepEqual(h.requests, [{ props: 'nba', free: false }]);
+  assert.equal(h.reserved(), 1); assert.equal(h.modelCalls(), 1);
+  const wrong = routeHarness({ getSnapshotMetadata: () => ({ dataset: 'nba_free' }), makeTools: async options => options.readOdds({ sport: 'nba' }) });
+  assert.equal((await wrong.call('POST', '/api/assistant/chat', 'Bearer valid', question)).statusCode, 503);
   assert.equal(wrong.modelCalls(), 0);
+});
+
+test('Sharp rollout admits only the admin and server-verified Sharp members, ignoring client tier claims', async () => {
+  for (const tier of ['free', 'analyst', null, undefined, 'admin']) {
+    const h = routeHarness({ env: { ...enabledEnv, ASSISTANT_ACCESS_MODE: 'sharp' },
+      supabase: signedInAs('member', { tier: 'sharp', role: 'admin' }), getTier: async () => tier });
+    assert.equal((await h.call('GET', '/api/assistant/status', 'Bearer valid')).statusCode, 403);
+    const answer = await h.call('POST', '/api/assistant/chat', 'Bearer valid', { ...question, tier: 'sharp', user_id: adminId }, { tier: 'sharp' });
+    assert.equal(answer.statusCode, 403);
+    assert.match(answer.body.error, /Sharp membership/);
+    assertNoUsage(h);
+  }
+  for (const id of [adminId, 'member']) {
+    const h = routeHarness({ env: { ...enabledEnv, ASSISTANT_ACCESS_MODE: 'sharp' },
+      supabase: signedInAs(id), getTier: async authorization => { assert.equal(authorization, 'Bearer valid'); return 'sharp'; },
+      makeTools: async options => {
+        assert.equal(options.tier, 'sharp'); await options.readOdds({ sport: 'nba' });
+        return { definitions: [], sources: () => [], close: async () => {} };
+      } });
+    assert.equal((await h.call('GET', '/api/assistant/status', 'bearer valid')).body.available, true);
+    assert.equal((await h.call('POST', '/api/assistant/chat', 'bearer valid', question)).statusCode, 200);
+    assert.deepEqual(h.requests, [{ props: 'nba', free: false }]);
+  }
+});
+
+test('membership downgrades and failed tier lookups block subsequent chat before any usage', async () => {
+  let tier = 'sharp';
+  const h = routeHarness({ env: { ...enabledEnv, ASSISTANT_ACCESS_MODE: 'sharp' },
+    supabase: signedInAs('member'), getTier: async () => { if (tier === 'error') throw new Error('Database unavailable'); return tier; } });
+  assert.equal((await h.call('GET', '/api/assistant/status', 'Bearer valid')).body.available, true);
+  tier = 'free';
+  assert.equal((await h.call('POST', '/api/assistant/chat', 'Bearer valid', question)).statusCode, 403);
+  tier = 'error';
+  assert.equal((await h.call('POST', '/api/assistant/chat', 'Bearer valid', question)).statusCode, 503);
+  assertNoUsage(h);
 });

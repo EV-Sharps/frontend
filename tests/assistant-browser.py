@@ -27,7 +27,8 @@ def check(browser, base, width):
       }})};
     """)
     page.route('https://**/*', lambda route: route.fulfill(body='', content_type='application/javascript'))
-    page.route('**/api/assistant/status', lambda route: route.fulfill(json={'available': True}))
+    availability = [200, {'available': True}]
+    page.route('**/api/assistant/status', lambda route: route.fulfill(status=availability[0], json=availability[1]))
     next_status = [200]
 
     def answer(route):
@@ -84,9 +85,24 @@ def check(browser, base, width):
     expect(page.locator('#assistant-send')).to_be_disabled()
     expect(page.locator('#assistant-signin')).to_be_visible()
     expect(page.locator('.assistant-message')).to_have_count(0)
+    for message in ['Ask AI is currently limited to admin testing. Sharp member access is not open yet.',
+                    'Ask AI requires a Sharp membership.']:
+        availability[:] = [403, {'error': message}]
+        page.evaluate("window.testAuthChanged('SIGNED_IN', {user:{id:'other'},access_token:'other-token'})")
+        expect(page.locator('#assistant-status')).to_have_text(message)
+        expect(page.locator('#assistant-question')).to_be_disabled()
+        expect(page.locator('#assistant-send')).to_be_disabled()
+        expect(page.locator('#assistant-signin')).to_be_hidden()
+        for button in page.locator('[data-question]').all():
+            expect(button).to_be_disabled()
+        # Even submitting the form directly cannot bypass the unavailable state.
+        before = len(requests)
+        page.evaluate("document.getElementById('assistant-question').value='hello'; document.getElementById('assistant-form').requestSubmit()")
+        page.wait_for_timeout(100)
+        assert len(requests) == before
     assert not errors, errors
     page.close()
-    print(f'PASS {width}px: MCP chat UI, sources, history, error/retry, sign-out, no overflow or script execution.', flush=True)
+    print(f'PASS {width}px: MCP chat UI, sources, history, error/retry, sign-out, admin/Sharp access denials, no overflow or script execution.', flush=True)
 
 
 def main():

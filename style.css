@@ -1390,6 +1390,18 @@ html.odds-app #app > main { min-height: 0; }
 	#dev-picker-row .dev-metric-switch { height: 32px; }
 	#dev-picker-row .dev-metric-switch label { font-size: 12px; }
 	#dev-picker-row #dev-picker { flex-basis: 100%; }
+	#dev-picker-row .dev-chip-wrap {
+		flex-basis: 196px;
+		width: 196px;
+		max-width: 196px;
+	}
+	#dev-picker-row .dev-chip,
+	#dev-picker-row .dev-chip:has(.dev-chip-context) { height: auto; }
+	#dev-picker-row .dev-subinfo { display: flex; flex-wrap: wrap; gap: 1px 8px; }
+	#dev-picker-row .dev-roi,
+	#dev-picker-row .dev-record { flex: 0 0 auto; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+	#dev-picker-row .dev-record { margin-left: auto; }
+	#dev-picker-row .dev-profit { order: 1; flex-basis: 100%; white-space: normal; overflow-wrap: anywhere; }
 }
 .dev-preset-control select:focus-visible, .dev-preset-retry:focus-visible { outline: 2px solid #a6d4ff; outline-offset: 2px; }
 #preloads-list-container .preload-row { flex-wrap: wrap; gap: 5px; }

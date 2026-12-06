@@ -151,19 +151,37 @@ An embedded assistant uses API billing. A Pro chat login alone does not supply
 the website's backend with an API credential. Use a key belonging to the API
 organization receiving the credits. The implementation defaults to GPT-6 Luna.
 
+Provider failures appear in API service logs as `[Ask AI] OpenAI request failed`
+with the HTTP status, a recognized error code and request ID. Raw provider
+messages, prompts, credentials and account IDs are not logged or returned.
+Chat errors also include `provider_code` for troubleshooting. A provider
+`rate_limit_exceeded` means the model's request/token rate limit; billing and
+credit codes require checking the corresponding OpenAI account settings.
+These are separate from the site's daily and monthly question allowances.
+Lowering `ASSISTANT_MAX_CONCURRENT` to `1` reduces bursts, but does not enforce
+a per-minute rate: one question can make multiple provider calls. Check the
+project's model RPM/TPM limits before increasing concurrency.
+Temporary rate-limit failures may retry at most twice per question. Retry-After
+delays (seconds or HTTP dates) take precedence, with retry-after-ms supported;
+otherwise retries use exponential backoff with jitter. A delay over ten seconds
+returns the error rather than retrying too early. Waiting respects cancellation
+and the existing request deadline. Retries do not reserve another member
+question. Billing and unknown failures are not retried.
+
 ## Beta limits and deployment
 
 The member beta configuration allows 10,000 questions per UTC calendar month
 across all members and 20 per user per UTC day. The code's fallback remains
 1,000 monthly questions unless explicitly configured. Accepted attempts count
 even if a provider request fails or the user cancels after admission. Each
-question permits at most four model requests,
+question permits at most four model rounds plus two rate-limit retries,
 three tool calls, 1,200 output tokens per model request, and a 60-second deadline.
 Conversation text and tool results are bounded. These are request/token controls,
 **not an exact dollar spending cap**. Review actual API usage and configure the
 project's spend controls before expanding access.
 
-The backend processes three questions concurrently by default. Up to 20 more
+The backend processes three questions concurrently by default; the production
+example starts with one while the project's model rate limits are evaluated. Up to 20 more
 may wait FIFO for up to 15 seconds within the overall 60-second request deadline.
 Only one active or waiting question is allowed per member. Queue cancellations,
 timeouts, full queues and access denials consume no allowance. Access is checked

@@ -4,6 +4,7 @@ import { createRequestBudget, AssistantError } from './assistant-budget.mjs';
 import { feedClock } from './assistant-odds.mjs';
 import { createAssistantDataService } from './assistant-data.mjs';
 import { createAssistantQueue } from './assistant-queue.mjs';
+import { setTimeout as waitForRetryDefault } from 'node:timers/promises';
 
 // Verified Supabase identity for the site's admin; never accept a client-supplied role or ID.
 const ADMIN_USER_ID = 'fdbcf9b5-1350-415c-99cd-87440fbaa164';
@@ -50,22 +51,79 @@ export function validateMessages(body) {
   return messages;
 }
 
-export async function runAssistant({ messages, tools, apiKey, model, signal, fetchImpl = fetch, now = Date.now }) {
+const providerLimitMessages = new Map([
+  ['rate_limit_exceeded', 'The AI service is receiving requests too quickly. Please wait a minute and try again.'],
+  ['slow_down', 'The AI service is receiving requests too quickly. Please wait a minute and try again.'],
+  ['credit_balance_exhausted', 'Ask AI is unavailable because the site\'s AI credits have run out. Please contact support.'],
+  ['insufficient_quota', 'Ask AI is unavailable because the site\'s AI credits or billing limits need attention. Please contact support.'],
+  ['billing_hard_limit_reached', 'Ask AI has reached its AI provider spending limit. Please contact support.'],
+  ['api_key_spend_limit_exceeded', 'Ask AI has reached its AI provider spending limit. Please contact support.'],
+  ['project_spend_limit_exceeded', 'Ask AI has reached its AI provider spending limit. Please contact support.'],
+  ['organization_spend_limit_exceeded', 'Ask AI has reached its AI provider spending limit. Please contact support.'],
+  ['organization_usage_limit_exceeded', 'Ask AI has reached its AI provider usage allowance. Please contact support.'],
+]);
+
+async function providerError(response) {
+  let details;
+  try { details = (await response.json())?.error; } catch { /* Proxies may return non-JSON errors. */ }
+  // Never forward provider messages: they may contain account details or request input.
+  const code = providerLimitMessages.has(details?.code) ? details.code
+    : details?.type === 'insufficient_quota' ? 'insufficient_quota'
+    : details?.type === 'rate_limit_error' ? 'rate_limit_exceeded' : 'unknown';
+  const message = response.status === 429
+    ? providerLimitMessages.get(code) || 'The AI provider is limiting requests. Please try again later or contact support if this continues.'
+    : 'The AI service is temporarily unavailable. Please try again.';
+  const error = new AssistantError(response.status === 429 ? 429 : 503, message);
+  const requestId = response.headers?.get('x-request-id');
+  error.provider = { status: response.status, code,
+    request_id: /^[A-Za-z0-9_-]{1,128}$/.test(requestId || '') ? requestId : null };
+  return error;
+}
+
+function retryDelay(response, attempt, now) {
+  const seconds = response.headers?.get('retry-after')?.trim();
+  if (seconds) {
+    if (/^\d+(?:\.\d+)?$/.test(seconds)) return Math.ceil(Number(seconds) * 1000);
+    // HTTP-date values include a month name; do not interpret malformed numbers as dates.
+    if (/[A-Za-z]/.test(seconds)) {
+      const timestamp = Date.parse(seconds);
+      if (Number.isFinite(timestamp)) return Math.max(0, timestamp - now());
+    }
+  }
+  const milliseconds = response.headers?.get('retry-after-ms')?.trim();
+  if (milliseconds && /^\d+(?:\.\d+)?$/.test(milliseconds)) return Math.ceil(Number(milliseconds));
+  return 1000 * 2 ** attempt + Math.floor(Math.random() * 250);
+}
+
+export async function runAssistant({ messages, tools, apiKey, model, signal, fetchImpl = fetch, now = Date.now,
+  waitForRetry = waitForRetryDefault }) {
   // Stable guidance precedes changing request context and tool results.
   let input = [{ role: 'developer', content: instructions }, ...messages,
     { role: 'developer', content: `Current request time: ${JSON.stringify(feedClock(now()))}` }];
+  let rateRetries = 0;
   for (let round = 0; round < 4; round++) {
     signal?.throwIfAborted();
     const body = { model, input, tools: tools.definitions, store: false,
       include: ['reasoning.encrypted_content'], max_output_tokens: 1200,
       parallel_tool_calls: false, tool_choice: round === 3 ? 'none' : 'auto' };
     if (Buffer.byteLength(JSON.stringify(body)) > 60000) throw new AssistantError(400, 'This result is too large. Try a narrower question.');
-    const response = await fetchImpl('https://api.openai.com/v1/responses', {
-      method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body), signal,
-    });
-    if (!response.ok) throw new AssistantError(response.status === 429 ? 429 : 503,
-      response.status === 429 ? 'The AI service is at its usage limit. Please try again later.' : 'The AI service is temporarily unavailable. Please try again.');
+    let response;
+    for (;;) {
+      signal?.throwIfAborted();
+      response = await fetchImpl('https://api.openai.com/v1/responses', {
+        method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body), signal,
+      });
+      if (response.ok) break;
+      const error = await providerError(response);
+      if (response.status !== 429 || !['rate_limit_exceeded', 'slow_down'].includes(error.provider.code) || rateRetries >= 2) throw error;
+      const delay = retryDelay(response, rateRetries, now);
+      // Two retries per question, each at most ten seconds, within the existing deadline.
+      // Never shorten a provider delay to fit the budget or retry a billing failure.
+      if (delay > 10000) throw error;
+      rateRetries++;
+      await waitForRetry(delay, undefined, { signal });
+    }
     const result = await response.json();
     if (!Array.isArray(result.output) || result.status === 'failed') throw new AssistantError(503, 'The assistant could not finish this answer. Try a narrower question.');
     const calls = result.output.filter(item => item.type === 'function_call');
@@ -88,7 +146,7 @@ export async function runAssistant({ messages, tools, apiKey, model, signal, fet
 
 export function registerAssistantRoutes(app, {
   supabase, getTier, getEV, getSnapshotMetadata, json, site = 'https://evsharps.com',
-  env = process.env, fetchImpl = fetch, makeTools = createAssistantTools, reserveBudget, movement,
+  env = process.env, fetchImpl = fetch, makeTools = createAssistantTools, reserveBudget, movement, logger = console, waitForRetry,
 }) {
   const accessMode = env.ASSISTANT_ACCESS_MODE || 'admin';
   const localOrigin = localDevelopmentOrigin(site, env);
@@ -123,6 +181,7 @@ export function registerAssistantRoutes(app, {
   };
   const sendError = (res, error) => res.status(error instanceof AssistantError ? error.status : 503).json({
     error: error instanceof AssistantError ? error.message : 'The assistant is temporarily unavailable. Please try again.',
+    ...(error instanceof AssistantError && error.provider ? { provider_code: error.provider.code } : {}),
   });
   app.get('/api/assistant/status', async (req, res) => {
     res.set('Cache-Control', 'private, no-store');
@@ -154,9 +213,10 @@ export function registerAssistantRoutes(app, {
         queryMovement: movement ? args => dataService.biggestMoves(args, access) : undefined,
       });
       const answer = await runAssistant({ messages, tools, apiKey: env.OPENAI_API_KEY,
-        model: env.OPENAI_MODEL || 'gpt-6-luna', signal, fetchImpl });
+        model: env.OPENAI_MODEL || 'gpt-6-luna', signal, fetchImpl, waitForRetry });
       if (!signal.aborted && !res.destroyed) res.json({ ...answer, ...allowance });
     } catch (error) {
+      if (error instanceof AssistantError && error.provider) logger.warn('[Ask AI] OpenAI request failed', error.provider);
       if (!res.destroyed) sendError(res, signal.aborted ? new AssistantError(504, 'The answer took too long. Please try a narrower question.') : error);
     } finally {
       await tools?.close().catch(() => {});

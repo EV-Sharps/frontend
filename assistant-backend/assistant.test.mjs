@@ -166,6 +166,152 @@ function assertNoUsage(h) {
   assert.deepEqual(h.requests, []);
 }
 
+test('provider rate, credit and spending limits stay distinct without exposing provider messages', async () => {
+  const cases = [
+    ['rate_limit_exceeded', /requests too quickly/], ['slow_down', /requests too quickly/],
+    ['credit_balance_exhausted', /credits have run out/], ['insufficient_quota', /credits or billing/],
+    ['api_key_spend_limit_exceeded', /spending limit/], ['project_spend_limit_exceeded', /spending limit/],
+    ['organization_spend_limit_exceeded', /spending limit/], ['billing_hard_limit_reached', /spending limit/],
+    ['organization_usage_limit_exceeded', /usage allowance/],
+  ];
+  for (const [code, message] of cases) {
+    const logs = []; let calls = 0, closed = 0;
+    const h = routeHarness({
+      env: { ...enabledEnv, ASSISTANT_MAX_CONCURRENT: '1' },
+      logger: { warn: (...args) => logs.push(args) },
+      makeTools: async () => ({ definitions: [], sources: () => [], close: async () => { closed++; } }),
+      fetchImpl: async () => {
+        if (++calls > 1) return Response.json({ output: [{ type: 'message', content: [{ type: 'output_text', text: 'Recovered' }] }] });
+        return Response.json({ error: { code, type: 'insufficient_quota', message: 'private-key user question org-private' } },
+          { status: 429, headers: { 'x-request-id': 'req_test123', 'retry-after': '60' } });
+      },
+    });
+    const answer = await h.call('POST', '/api/assistant/chat', 'Bearer valid', question);
+    assert.equal(answer.statusCode, 429);
+    assert.match(answer.body.error, message);
+    assert.equal(answer.body.provider_code, code);
+    assert.deepEqual(logs, [['[Ask AI] OpenAI request failed', { status: 429, code, request_id: 'req_test123' }]]);
+    assert.doesNotMatch(JSON.stringify([answer.body, logs]), /private-key|user question|org-private/);
+    assert.equal(calls, 1); // Billing failures and delays beyond the retry budget stop immediately.
+    assert.equal(h.reserved(), 1);
+    assert.equal(closed, 1);
+    assert.equal((await h.call('POST', '/api/assistant/chat', 'Bearer valid', question)).body.answer, 'Recovered');
+  }
+});
+
+test('unknown and malformed provider errors remain safe and preserve HTTP failure status', async () => {
+  const cases = [
+    [429, { error: { code: 'unrecognized-private-code', message: 'private details' } }, 'unknown', /provider is limiting/],
+    [429, { error: { type: 'rate_limit_error' } }, 'rate_limit_exceeded', /requests too quickly/],
+    [429, { error: { type: 'insufficient_quota' } }, 'insufficient_quota', /credits or billing/],
+    [429, '<html>private details</html>', 'unknown', /provider is limiting/],
+    [503, null, 'unknown', /temporarily unavailable/],
+  ];
+  for (const [status, body, code, message] of cases) {
+    const logs = [];
+    const h = routeHarness({ logger: { warn: (...args) => logs.push(args) },
+      makeTools: async () => ({ definitions: [], sources: () => [], close: async () => {} }),
+      fetchImpl: async () => new Response(typeof body === 'string' ? body : JSON.stringify(body),
+        { status, headers: { 'x-request-id': 'invalid request id', 'retry-after': '60' } }),
+    });
+    const answer = await h.call('POST', '/api/assistant/chat', 'Bearer valid', question);
+    assert.equal(answer.statusCode, status);
+    assert.match(answer.body.error, message);
+    assert.equal(answer.body.provider_code, code);
+    assert.deepEqual(logs[0][1], { status, code, request_id: null });
+    assert.doesNotMatch(JSON.stringify([answer.body, logs]), /private|invalid request id/);
+  }
+});
+
+const rateFailure = (headers = {}, code = 'rate_limit_exceeded') => Response.json({ error: { code } }, { status: 429, headers });
+const completedAnswer = () => Response.json({ output: [{ type: 'message', content: [{ type: 'output_text', text: 'Recovered' }] }] });
+const runOptions = { messages: [{ role: 'user', content: 'hello' }], apiKey: 'test', model: 'gpt-6-luna',
+  tools: { definitions: [], sources: () => [] } };
+
+test('temporary token throttling retries the same request and reserves only one member question', async () => {
+  const waits = [], bodies = [], logs = []; let calls = 0;
+  const h = routeHarness({ logger: { warn: (...args) => logs.push(args) },
+    waitForRetry: async (delay, _value, options) => { waits.push(delay); assert.ok(options.signal instanceof AbortSignal); },
+    makeTools: async () => ({ ...runOptions.tools, close: async () => {} }),
+    fetchImpl: async (_url, options) => {
+      bodies.push(options.body);
+      return ++calls === 1 ? rateFailure({ 'retry-after': '2.5' }) : completedAnswer();
+    },
+  });
+  const answer = await h.call('POST', '/api/assistant/chat', 'Bearer valid', question);
+  assert.equal(answer.statusCode, 200);
+  assert.equal(answer.body.answer, 'Recovered');
+  assert.equal(answer.body.remaining_today, 19);
+  assert.deepEqual(waits, [2500]);
+  assert.equal(calls, 2);
+  assert.equal(bodies[0], bodies[1]);
+  assert.equal(h.reserved(), 1);
+  assert.deepEqual(logs, []);
+});
+
+test('provider retry dates and millisecond delays are honored; long waits are not shortened', async () => {
+  const now = () => Date.parse('2026-12-06T01:00:00Z');
+  for (const [headers, expected] of [
+    [{ 'retry-after': 'Sun, 06 Dec 2026 01:00:03 GMT' }, 3000],
+    [{ 'retry-after-ms': '1250' }, 1250],
+    [{ 'retry-after': '2', 'retry-after-ms': '100' }, 2000],
+  ]) {
+    let calls = 0; const waits = [];
+    await runAssistant({ ...runOptions, now, waitForRetry: async delay => { waits.push(delay); },
+      fetchImpl: async () => ++calls === 1 ? rateFailure(headers) : completedAnswer() });
+    assert.deepEqual(waits, [expected]);
+    assert.equal(calls, 2);
+  }
+  for (const headers of [{ 'retry-after': '30' }, { 'retry-after-ms': '10001' }]) {
+    let calls = 0;
+    await assert.rejects(() => runAssistant({ ...runOptions, now,
+      waitForRetry: async () => assert.fail('Should not shorten the provider delay'),
+      fetchImpl: async () => { calls++; return rateFailure(headers); } }), error => error.status === 429);
+    assert.equal(calls, 1);
+  }
+});
+
+test('retries use bounded backoff, never retry billing or unknown errors, and share a question-wide cap', async () => {
+  const waits = []; let calls = 0;
+  await assert.rejects(() => runAssistant({ ...runOptions,
+    waitForRetry: async delay => { waits.push(delay); },
+    fetchImpl: async () => { calls++; return rateFailure({ 'retry-after': 'invalid' }); } }), error => error.status === 429);
+  assert.equal(calls, 3);
+  assert.equal(waits.length, 2);
+  assert.ok(waits[0] >= 1000 && waits[0] < 1250);
+  assert.ok(waits[1] >= 2000 && waits[1] < 2250);
+  for (const code of ['insufficient_quota', 'credit_balance_exhausted', 'api_key_spend_limit_exceeded', 'unknown']) {
+    let failures = 0;
+    await assert.rejects(() => runAssistant({ ...runOptions,
+      waitForRetry: async () => assert.fail('Must not retry billing or unknown failures'),
+      fetchImpl: async () => { failures++; return rateFailure({}, code); } }), error => error.status === 429);
+    assert.equal(failures, 1);
+  }
+  let rounds = 0, retries = 0, toolCalls = 0;
+  await assert.rejects(() => runAssistant({ ...runOptions,
+    tools: { ...runOptions.tools, call: async () => { toolCalls++; return { rows: [] }; } },
+    waitForRetry: async () => { retries++; },
+    fetchImpl: async () => ++rounds % 2 ? rateFailure({ 'retry-after': '0' })
+      : Response.json({ output: [{ type: 'function_call', name: 'lookup', call_id: `call${rounds}`, arguments: '{}' }] })
+  }), error => error.status === 429);
+  assert.equal(rounds, 5);
+  assert.equal(retries, 2);
+  assert.equal(toolCalls, 2);
+});
+
+test('cancelling while waiting for a rate retry prevents another provider call', async () => {
+  const controller = new AbortController(); let calls = 0;
+  const pending = runAssistant({ ...runOptions, signal: controller.signal,
+    fetchImpl: async () => {
+      calls++;
+      setImmediate(() => controller.abort());
+      return rateFailure({ 'retry-after': '10' });
+    },
+  });
+  await assert.rejects(() => pending, error => error.name === 'AbortError');
+  assert.equal(calls, 1);
+});
+
 function queuedRoute(timeoutMs = 1000) {
   let finish, started, calls = 0, denySecond = false;
   const firstStarted = new Promise(resolve => { started = resolve; });

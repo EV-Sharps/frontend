@@ -32,13 +32,13 @@
         <p class="assistant-preset-help">Pick a question to ask instantly. Each one uses your usual question allowance.</p>
         <div class="assistant-preset-filters">
           <div><label for="assistant-preset-search">Find a question</label><input id="assistant-preset-search" type="search" placeholder="Search questions…" autocomplete="off"></div>
-          <div><label for="assistant-preset-sport">Sport</label><select id="assistant-preset-sport"><option value="all">All sports</option><option value="nhl">NHL</option><option value="nba">NBA</option><option value="nfl">NFL</option><option value="mlb">MLB</option></select></div>
+          <div><label for="assistant-preset-sport">Sport</label><select id="assistant-preset-sport"><option value="all">All sports</option></select></div>
           <div id="assistant-preset-method-control"><label for="assistant-preset-method">EV devig method</label><select id="assistant-preset-method" aria-describedby="assistant-preset-method-help"><option value="worst">Worst</option><option value="probit">Probit</option><option value="mult">Multiplicative</option><option value="add">Additive</option><option value="power">Power</option></select><small id="assistant-preset-method-help">For Live EV questions.</small></div>
         </div>
         <div id="assistant-preset-topics" class="assistant-preset-topics" role="group" aria-label="Question topics">
           <button type="button" data-topic="popular" aria-pressed="true">Popular</button>
           <button type="button" data-topic="all" aria-pressed="false">All</button>
-          <button type="button" data-topic="ev" aria-pressed="false">Live EV</button>
+          <button type="button" data-topic="ev" aria-pressed="false">EV</button>
           <button type="button" data-topic="movement" aria-pressed="false">Movement</button>
           <button type="button" data-topic="recommendations" aria-pressed="false">Recommendations</button>
           <button type="button" data-topic="hit-rates" aria-pressed="false">Hit rates</button>
@@ -48,7 +48,7 @@
         <p id="assistant-preset-count" class="assistant-preset-count" role="status"></p>
         <div id="assistant-preset-list" class="assistant-suggestions" aria-label="Quick questions"></div>
         <div id="assistant-preset-empty" class="assistant-preset-empty" hidden><p>No matching questions. Try another search or topic.</p><button id="assistant-preset-reset" type="button">Clear filters</button></div>
-        <p class="assistant-coverage">Live NBA/NHL odds · Movement &amp; preset history · Or write your own question below</p>
+        <p class="assistant-coverage">NFL, NBA, NHL, MLB, college sports &amp; more · Availability follows the latest feeds · Or write your own question below</p>
       </div>
     </details>
     <form id="assistant-form">
@@ -61,7 +61,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="shared.js?v=20261205-assistant-beta"></script>
   <script src="auth.js"></script>
-  <script src="assistant-presets.js?v=20261205.6"></script>
-  <script src="assistant.js?v=20261205.6"></script>
+  <script src="assistant-presets.js?v=20261205.7"></script>
+  <script src="assistant.js?v=20261205.7"></script>
 </body>
 </html>

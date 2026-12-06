@@ -4,6 +4,10 @@
   const $ = id => document.getElementById(id);
   let history = [], controller = null, available = false, sessionUser = null, version = 0;
   const presets = window.ASSISTANT_PRESETS || [];
+  for (const sport of window.ASSISTANT_SPORTS || []) {
+    const option = document.createElement('option'); option.value = sport.id; option.textContent = sport.label;
+    $('assistant-preset-sport').append(option);
+  }
   let presetTopic = 'popular';
   const status = message => { $('assistant-status').textContent = message; };
   const controls = () => {
@@ -26,7 +30,8 @@
   function renderPresets() {
     const search = $('assistant-preset-search').value.trim().toLowerCase(), sport = $('assistant-preset-sport').value;
     const method = $('assistant-preset-method').selectedOptions[0]?.textContent || 'Worst';
-    const showMethod = ['popular', 'all', 'ev'].includes(presetTopic) && ['all', 'nhl', 'nba'].includes(sport);
+    const showMethod = ['popular', 'all', 'ev'].includes(presetTopic)
+      && presets.some(preset => preset.topic === 'ev' && (sport === 'all' || preset.sport === sport));
     $('assistant-preset-method-control').hidden = !showMethod;
     $('assistant-preset-method-control').parentElement.classList.toggle('has-method', showMethod);
     const choices = presets.map(preset => preset.topic === 'ev' ? { ...preset,

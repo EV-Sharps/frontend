@@ -3,6 +3,16 @@ import { createHash } from 'node:crypto';
 
 const indexes = new WeakMap();
 const normalize = value => String(value ?? '').trim().toLowerCase();
+const oddsFields = ['player', 'prop', 'team', 'game', 'dt', 'handicap', 'under', 'ouIdx', 'bookOdds',
+  'liquidity', 'blurred', 'circa_blurred', 'hitRates', 'hitRate', 'hitRateLYR', 'hitRateCareer'];
+
+function compactOdds(feed) {
+  if (!Array.isArray(feed.data)) throw new Error('Invalid odds snapshot');
+  return { updated: feed.updated, times: feed.times, data: feed.data.map(row => {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) throw new Error('Invalid odds row');
+    return Object.fromEntries(oddsFields.filter(field => Object.hasOwn(row, field)).map(field => [field, row[field]]));
+  }) };
+}
 
 function indexOdds(feed) {
   const index = Object.fromEntries(['prop', 'player', 'game', 'handicap'].map(field => [field, new Map()]));
@@ -51,11 +61,14 @@ export function createSnapshotReader({ getEV, getSnapshotMetadata, decode = gunz
       }
       if (old && Date.parse(old.info.version) > Date.parse(metadata.version)) throw new Error('Snapshot version moved backwards');
       if (snapshot.byteLength > 16 * 1024 * 1024) throw new Error('Compressed snapshot exceeds limit');
-      const decoded = decode(snapshot, { maxOutputLength: kind === 'odds' ? 32 * 1024 * 1024 : 128 * 1024 * 1024 });
+      // NFL feeds exceed 32 MiB because they include logs/charts. Bound decoding,
+      // then discard those fields before indexing and retaining the odds snapshot.
+      const decoded = decode(snapshot, { maxOutputLength: 128 * 1024 * 1024 });
       decodes++;
       if (digest && createHash('sha256').update(decoded).digest('hex') !== digest) throw new Error('History part digest mismatch');
       let data = JSON.parse(decoded.toString('utf8'));
       if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid snapshot object');
+      if (kind === 'odds') data = compactOdds(data);
       if (prepare) data = prepare(data);
       if (kind === 'odds') {
         if (!Array.isArray(data.data)) throw new Error('Invalid odds snapshot');
@@ -64,7 +77,8 @@ export function createSnapshotReader({ getEV, getSnapshotMetadata, decode = gunz
       const info = Object.freeze({ dataset: expected, version: metadata.version, published_at: metadata.publishedAt || metadata.version });
       Object.defineProperty(data, 'snapshot', { value: info, enumerable: false });
       // Budget conservatively for parsed objects and index references, not just gzip bytes.
-      const weight = decoded.byteLength * 4 + (kind === 'odds' ? data.data.length * 128 : 0);
+      const retainedBytes = kind === 'odds' ? Buffer.byteLength(JSON.stringify(data)) : decoded.byteLength;
+      const weight = retainedBytes * 4 + (kind === 'odds' ? data.data.length * 128 : 0);
       const entry = { data, info, weight };
       if (old) remove(key);
       if (maxEntries && weight <= maxBytes) {

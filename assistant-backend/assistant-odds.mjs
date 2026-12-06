@@ -118,6 +118,8 @@ export function searchPositiveEV(feed, args, now = Date.now()) {
     const under = row.under === true || row.under === 'true' || Number(row.ouIdx) === 1;
     if (row.prop !== args.prop || args.player && !String(row.player || '').toLowerCase().includes(args.player.toLowerCase())
       || args.side !== 'either' && under !== (args.side === 'under')) continue;
+    // Some sport feeds also contain team markets whose sides are not over/under.
+    if (!row.player) { skip('unsupported_team_market'); continue; }
     const timing = gameTiming(feed, row, now), line = Number(row.handicap);
     if (row.blurred || args.reference_book === 'circa' && row.circa_blurred) { skip('restricted_quote'); continue; }
     if (timing.game_status !== 'upcoming') { skip(timing.game_status); continue; }
@@ -155,5 +157,5 @@ export function searchPositiveEV(feed, args, now = Date.now()) {
   rows.sort((a, b) => b.ev_percent - a.ev_percent || String(a.player).localeCompare(String(b.player)));
   return { ...feedClock(now), filters: args, method: args.method, max_quote_age_minutes: MAX_QUOTE_AGE_MINUTES,
     total_matches: rows.length, rows: rows.slice(0, args.limit), skipped,
-    interpretation: 'EV is estimated from the named reference book at the same line and side, not hit rates. Best selects one fee-adjusted betting price per row, excluding Circa and Pinnacle by default. Only upcoming games, fresh quotes and half-point lines qualify. Missing opposite reference prices are not inferred. Recheck prices before betting.' };
+    interpretation: 'EV is estimated from the named reference book at the same line and side, not hit rates. Best selects one fee-adjusted betting price per row, excluding Circa and Pinnacle by default. Only player props, upcoming games, fresh quotes and half-point lines qualify. Missing opposite reference prices are not inferred. Recheck prices before betting.' };
 }

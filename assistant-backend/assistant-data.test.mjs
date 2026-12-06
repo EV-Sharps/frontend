@@ -7,7 +7,7 @@ import { createSnapshotReader, createResultCache, selectOddsRows } from './assis
 import { createAssistantDataService } from './assistant-data.mjs';
 import { searchRecommendations, rankDevigResults } from './assistant-reports.mjs';
 import { createAssistantTools } from './assistant-tools.mjs';
-import { datasetAccess } from './assistant-datasets.mjs';
+import { datasetAccess, ODDS_SPORTS, oddsDataset, marketCode } from './assistant-datasets.mjs';
 
 const page = createRequire(import.meta.url)('../devig-results.js');
 const NOW = Date.parse('2026-12-06T00:54:00Z');
@@ -29,6 +29,91 @@ function store() {
     getEV: async ({ props, free }) => { const key = `${props}${free ? '_free' : ''}`; reads.push(key); return values.get(key); } };
 }
 
+test('sports and dedicated scorer feeds route to matching snapshots with access checks', async () => {
+  const source = store();
+  const cases = [
+    ['nfl', 'passing yards', 'nfl', 'pass_yd'], ['nfl', 'anytime touchdown', 'attd', 'attd'],
+    ['mlb', 'home runs', 'dingers', 'hr'], ['mlb', 'pitcher strikeouts', 'strikeouts', 'k'],
+    ['wnba', 'points', 'wnba', 'pts'], ['ncaaf', 'rushing yards', 'ncaaf', 'rush_yd'],
+    ['ncaab', 'rebounds', 'ncaab', 'reb'], ['soccer', 'shots', 'soccer', 'shots'],
+    ['cup', 'shots on target', 'cup', 'sot'],
+  ];
+  for (const [, , dataset, market] of cases) {
+    const snapshot = feed(); snapshot.data[0].prop = market;
+    if (dataset === 'dingers') { delete snapshot.data[0].prop; delete snapshot.data[0].handicap; }
+    source.publish(dataset, snapshot);
+  }
+  const data = createAssistantDataService({ ...source, now: () => NOW });
+  for (const [sport, prop, dataset, market] of cases) {
+    assert.equal(oddsDataset(sport, prop), dataset);
+    const result = await data.positiveEV({ ...options, sport, prop }, { tier: 'sharp' });
+    assert.equal(result.snapshot.dataset, dataset);
+    assert.equal(result.rows[0].market, market);
+    assert.equal(result.rows[0].line, .5);
+    assert.equal(result.rows[0].ev_percent, 11.36);
+  }
+  assert.equal(marketCode('shots', 'nhl'), 'sog');
+  assert.equal(marketCode('shots on goal', 'soccer'), 'sot');
+  assert.equal(marketCode('shots', 'cup'), 'shots');
+  assert.throws(() => oddsDataset('tennis', 'pts'), /Unsupported/);
+  assert.throws(() => datasetAccess('soccer', 'free'), /not available/);
+  assert.equal(datasetAccess('nfl', 'free').expected, 'nfl_free');
+  source.publish('nfl', feed(), iso(NOW + 1000), { dataset: 'nba' });
+  await assert.rejects(() => data.readOdds({ sport: 'nfl', tier: 'sharp' }), /snapshot/);
+});
+
+test('tools expose each supported sport, separate touchdowns, correct page links and empty seasonal feeds', async () => {
+  const source = store();
+  for (const sport of ODDS_SPORTS) source.publish(sport, { data: [], times: {}, updated: {} });
+  const nfl = feed(); nfl.data[0].prop = 'pass_yd';
+  nfl.data[0].hitRates = { L10: { w: 8, t: 10, p: 80 } };
+  const td = feed(); td.data[0].prop = 'attd'; td.data[0].hitRates = { L10: { w: 7, t: 10, p: 70 } };
+  source.publish('nfl', nfl); source.publish('attd', td);
+  source.publish('dingers', { data: [], times: {}, updated: {} });
+  source.publish('strikeouts', { data: [], times: {}, updated: {} });
+  source.publish('atgs', { data: [], times: {}, updated: {} });
+  const soccer = feed(); soccer.data[0].prop = 'shots';
+  soccer.data.push({ ...soccer.data[0], player: '', prop: 'spread' }); source.publish('soccer', soccer);
+  const published = recommendations(); published.picks[0].sport = 'soccer'; published.picks[0].prop = 'shots';
+  source.publish('recommendations', published);
+  const data = createAssistantDataService({ ...source, now: () => NOW });
+  const tools = await createAssistantTools({ tier: 'sharp', site: 'http://localhost:3000', now: () => NOW,
+    readOdds: args => data.readOdds(args), queryPositiveEV: args => data.positiveEV(args, { tier: 'sharp' }),
+    queryRecommendations: args => data.recommendations(args, { tier: 'sharp' }) });
+  try {
+    for (const sport of ODDS_SPORTS) {
+      const markets = await tools.call('get_available_markets', { sport });
+      assert.equal(markets.sport, sport);
+      assert.equal(markets.isError, undefined);
+    }
+    assert.deepEqual((await tools.call('get_available_markets', { sport: 'nfl' })).markets, ['attd', 'pass_yd']);
+    assert.deepEqual((await tools.call('get_available_markets', { sport: 'soccer' })).markets, ['shots']);
+    assert.equal((await tools.call('search_props', { sport: 'nfl', prop: 'passing yards', minimum_hit_rate: 70 })).rows[0].hit_rate_sample, 10);
+    const touchdown = await tools.call('search_positive_ev', { sport: 'nfl', prop: 'anytime touchdown', reference_book: 'circa', method: 'mult' });
+    assert.equal(touchdown.filters.side, 'over');
+    assert.equal(touchdown.rows[0].ev_percent, 11.36);
+    assert.equal(touchdown.source.url, 'http://localhost:3000/tds.html?prop=attd&devig=circa&method=mult&ou=o');
+    const details = await tools.call('get_prop_details', { sport: 'nfl', prop: 'attd', player: row.player });
+    assert.equal(details.source.url, 'http://localhost:3000/tds.html');
+    assert.equal(details.rows[0].hit_rates.L10.percent, 70);
+    for (const [prop, path] of [['home runs', 'dingers'], ['strikeouts', 'strikeouts']]) {
+      const report = await tools.call('search_positive_ev', { sport: 'mlb', prop, reference_book: 'circa' });
+      assert.equal(report.total_matches, 0);
+      assert.equal(report.isError, undefined);
+      assert.equal(new URL(report.source.url).pathname, `/${path}.html`);
+    }
+    const shots = await tools.call('search_positive_ev', { sport: 'soccer', prop: 'shots', reference_book: 'circa', method: 'mult' });
+    assert.equal(shots.rows[0].market, 'shots');
+    const recommended = await tools.call('search_recommendations', { sport: 'soccer', prop: 'shots' });
+    assert.equal(recommended.rows.length, 1);
+    assert.equal((await tools.call('search_props', { sport: 'soccer' })).rows.length, 1);
+    const spread = await tools.call('search_positive_ev', { sport: 'soccer', prop: 'spread', reference_book: 'circa' });
+    assert.equal(spread.total_matches, 0);
+    assert.equal(spread.skipped.unsupported_team_market, 1);
+    assert.equal((await tools.call('search_props', { sport: 'tennis' })).isError, true);
+  } finally { await tools.close(); }
+});
+
 test('100 simultaneous users share one decode and EV calculation; versions and tiers stay separate', async () => {
   const source = store(); source.publish('atgs', feed()); source.publish('atgs_free', { ...feed(), data: [] });
   const data = createAssistantDataService({ ...source, now: () => NOW });
@@ -45,6 +130,27 @@ test('100 simultaneous users share one decode and EV calculation; versions and t
   assert.equal(data.stats().snapshots.decodes, 3);
   assert.throws(() => datasetAccess('recommendations', 'free'));
   assert.throws(() => datasetAccess('unknown', 'sharp'));
+});
+
+test('large odds feeds discard chart history and retain the compact odds across questions', async () => {
+  const source = store(), payload = feed();
+  payload.data[0].oddsChart = { history: 'x'.repeat(33 * 1024 * 1024) };
+  payload.data[0].logs = [{ private_history: 'not used by the assistant' }];
+  payload.data[0].hitRates = { L10: { w: 8, t: 10, p: 80 } };
+  source.publish('atgs', payload);
+  const reader = createSnapshotReader({ ...source, maxBytes: 20000 });
+  const args = { expected: 'atgs', request: { props: 'atgs' }, kind: 'odds' };
+  const compact = await reader.read(args);
+  assert.equal(compact.data[0].oddsChart, undefined);
+  assert.equal(compact.data[0].logs, undefined);
+  assert.deepEqual(compact.data[0].bookOdds, row.bookOdds);
+  assert.equal(compact.data[0].hitRates.L10.p, 80);
+  assert.equal(selectOddsRows(compact, { prop: 'atgs' }).length, 1);
+  assert.ok(JSON.stringify(compact).length < 2000);
+  assert.equal(await reader.read(args), compact);
+  assert.equal(reader.stats().decodes, 1);
+  assert.equal(reader.stats().entries, 1);
+  assert.ok(reader.stats().estimated_bytes < 20000);
 });
 
 test('cached EV rechecks quote expiry at the inclusive ten-minute boundary and game start', async () => {

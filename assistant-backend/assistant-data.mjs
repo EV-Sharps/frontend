@@ -1,5 +1,5 @@
 import { createSnapshotReader, createResultCache, selectOddsRows, stableKey } from './assistant-cache.mjs';
-import { datasetAccess, oddsDataset, marketCode, HISTORY_SPORTS } from './assistant-datasets.mjs';
+import { datasetAccess, oddsDataset, marketCode, normalizeOddsFeed, HISTORY_SPORTS } from './assistant-datasets.mjs';
 import { searchPositiveEV, feedClock, feedTimestamp, MAX_QUOTE_AGE_MINUTES } from './assistant-odds.mjs';
 import { searchRecommendations, rankDevigResults } from './assistant-reports.mjs';
 import { movementOptions, biggestMoves } from './assistant-movement.mjs';
@@ -12,6 +12,7 @@ export function createAssistantDataService({ getEV, getSnapshotMetadata, movemen
   const read = (dataset, tier, signal) => {
     const { expected, request, descriptor } = datasetAccess(dataset, tier);
     return snapshots.read({ expected, request, kind: descriptor.kind, signal,
+      ...(descriptor.kind === 'odds' ? { prepare: payload => normalizeOddsFeed(payload, dataset) } : {}),
       ...(descriptor.kind === 'movement' ? { prepare: payload => movement.prepareMovement(payload, descriptor.sport) } : {}) });
   };
   const readOdds = ({ sport, prop, tier, signal }) => read(oddsDataset(sport, prop), tier, signal);
@@ -19,13 +20,13 @@ export function createAssistantDataService({ getEV, getSnapshotMetadata, movemen
     readOdds,
     async biggestMoves(args, { tier, signal } = {}) {
       if (!movement) throw new Error('Movement engine is not configured');
-      const options = movementOptions(movement, { ...args, prop: marketCode(args.prop) });
+      const options = movementOptions(movement, { ...args, prop: marketCode(args.prop, args.sport) });
       const data = await read(`line_movement_${options.sport}`, tier, signal);
       // Refresh eligibility on every request; reuse only the engine's quote math.
       return biggestMoves(movement, data, options, now());
     },
     async positiveEV(args, { tier, signal } = {}) {
-      args = { ...args, prop: marketCode(args.prop) };
+      args = { ...args, prop: marketCode(args.prop, args.sport) };
       const feed = await readOdds({ ...args, tier, signal }), at = now();
       const key = stableKey(['ev-v1', tier, feed.snapshot, args]);
       let report = results.get(key);

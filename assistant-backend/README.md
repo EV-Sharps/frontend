@@ -6,14 +6,20 @@ then calls the OpenAI Responses API. An MCP client and server communicate inside
 the API process using the official SDK. No public MCP endpoint or extra host is
 needed for this website chat.
 
-Nine read-only tools search NBA/NHL selections, fetch selection details,
+Nine read-only tools search player props for NBA, NHL, NFL, MLB, WNBA, college
+football/basketball, soccer and the World Cup, fetch selection details,
 calculate positive EV against Circa or Pinnacle, discover markets, search the
 published Recommendations build, rank NBA/NHL/NFL Devig Results, compare the older
-cheat-sheet preset records, rank the biggest moves from Movement, and explain site terms. NHL ATGS uses its separate
-`atgs` snapshot. Responses contain source links and source timestamps. No bets,
+cheat-sheet preset records, rank the biggest moves from Movement, and explain site terms.
+Separate scorer feeds are NHL `atgs`, NFL `attd` (page `tds`), and MLB `dingers`
+(market `hr`) and `strikeouts` (market `k`). Soccer `shots` and `sot` remain
+distinct from NHL `sog`. Movement also supports UFC, college baseball and NFL
+preseason. Empty seasonal feeds return no current results; they are not treated
+as unsupported sports. Historical reports remain NBA/NHL/NFL only.
+Responses contain source links and source timestamps. No bets,
 account changes, or table changes are performed.
 
-The frontend includes 57 searchable quick questions in `assistant-presets.js`,
+The frontend includes 145 searchable quick questions in `assistant-presets.js`,
 grouped by topic and sport. Selecting one sends it through the same chat route
 and allowance as a typed question. Live EV questions offer Worst (default),
 Probit, Multiplicative, Additive and Power in the EV devig method selector; the
@@ -27,8 +33,10 @@ and side, with the odds pages' devig formulas. Its default `worst` method takes
 the minimum of power, multiplicative and additive; `probit` is also available.
 Best-price searches exclude Circa/Pinnacle as betting books and adjust Kalshi,
 Novig and ProphetX prices for the fees modeled by the site. Unsupported books are
-excluded. Only upcoming games with known start times, half-point lines and quotes
+excluded. Only player props for upcoming games with known start times, half-point lines and quotes
 updated within ten minutes qualify. Missing reference sides are not inferred.
+Mixed feeds' team markets are excluded from prop searches and EV calculations
+so a moneyline or spread is not presented as an over/under player prop.
 Game dates use America/New_York; a following-day UTC timestamp is not evidence
 that the slate is stale. Source timestamps are displayed in Eastern time.
 
@@ -43,6 +51,9 @@ odds use separate snapshot keys. Recommendations require Sharp access.
   version. Concurrent readers share one load. The LRU retains at most 16 entries
   and an estimated 64 MiB of parsed data/indexes; this is a cache budget, not a
   limit on total process memory. Oversized entries are processed without retention.
+  Odds snapshots allow up to 128 MiB decoded input, then drop logs, charts and
+  unrelated page fields. Only selection identity, quotes, hit rates, timing and
+  access/liquidity flags are retained; the cache budget measures that compact data.
 - Filtered results use a separate 128-entry, 2 MiB cache keyed by build version,
   access tier and filters. EV results expire within 60 seconds and at quote-age,
   future-timestamp and game-start boundaries. Displayed quote ages use the current

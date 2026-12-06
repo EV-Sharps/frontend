@@ -3,6 +3,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
+from urllib.parse import urlsplit
 import json
 import tempfile
 
@@ -16,7 +17,7 @@ class QuietHandler(SimpleHTTPRequestHandler):
         pass
 
 
-def check(browser, base, width):
+def check(browser, base, width, local=True):
     page = browser.new_page(viewport={'width': width, 'height': 900})
     errors, requests = [], []
     page.on('pageerror', lambda error: errors.append(str(error)))
@@ -27,41 +28,139 @@ def check(browser, base, width):
       }})};
     """)
     page.route('https://**/*', lambda route: route.fulfill(body='', content_type='application/javascript'))
-    availability = [200, {'available': True}]
+    if not local:
+        page.route('https://evsharps.com/**', lambda route: route.fulfill(path=str(ROOT / urlsplit(route.request.url).path.lstrip('/'))))
+    availability = [200, {'available': True, 'daily_limit': 20}]
     page.route('**/api/assistant/status', lambda route: route.fulfill(status=availability[0], json=availability[1]))
     next_status = [200]
+    hold_response, pending_routes = [True], []
+
+    def reply(route):
+        route.fulfill(json={
+            'answer': 'Recorded profit is **+8u**.\n\n**SOG**\n'
+                      '- **Brandt Clarke under 1.5 shots** — **+123 at NV**, estimated **+5.54% EV**.\n'
+                      '- __Jonathan Lekkerimäki over 1.5 shots__ — +109 at NV.\n\n'
+                      '### Assists\n1. **Miro Heiskanen under 0.5 assists** — +120 at HR.\n\n'
+                      'A **two-line\nbold phrase** and `pn;1`.\n\n'
+                      '| Player | Market | Side | Fair probability | Change |\n'
+                      '|---|---|---|---:|---:|\n'
+                      '| Jake Oettinger | Saves | Over 20.5 | 51.15% → 47.75% | −3.39 pp |\n'
+                      '| Test <img src=x onerror="window.injected=true"> | Points | Over 0.5 | 31.84% → 34.42% | +2.58 pp |\n\n'
+                      '<img src=x onerror="window.injected=true"> [Unsafe](javascript:alert(1))',
+            'remaining_today': 19,
+            'sources': [{'label': 'NHL records', 'url': 'https://evsharps.com/cheat?sport=nhl', 'updated': '2026-12-03T12:00:00Z'},
+                        {'label': 'NHL quotes', 'url': 'https://evsharps.com/nhl', 'updated': {'circa': '2026-12-06T00:54:30Z', 'pn': '2026-12-06T00:54:45Z'}},
+                        {'label': 'Unsafe', 'url': 'javascript:alert(1)'},
+                        {'label': 'External', 'url': 'https://untrusted.example/path'}],
+        })
 
     def answer(route):
         requests.append(route.request.post_data_json)
         if next_status[0] != 200:
             return route.fulfill(status=next_status[0], json={'error': 'The AI service is at its usage limit. Please try again later.'})
-        route.fulfill(json={
-            'answer': 'Recorded profit is +8u. <img src=x onerror="window.injected=true">',
-            'remaining_today': 19,
-            'sources': [{'label': 'NHL records', 'url': 'https://evsharps.com/cheat?sport=nhl', 'updated': '2026-12-03T12:00:00Z'},
-                        {'label': 'Unsafe', 'url': 'javascript:alert(1)'},
-                        {'label': 'External', 'url': 'https://untrusted.example/path'}],
-        })
+        if hold_response[0]:
+            pending_routes.append(route)
+        else:
+            reply(route)
 
     page.route('**/api/assistant/chat', answer)
     page.goto(base + '/assistant.html')
     expect(page.locator('#assistant-send')).to_be_enabled()
+    expect(page.locator('#assistant-allowance')).to_have_text('20 questions per day')
+    assert page.evaluate("PAGE_SECTIONS.flatMap(section => section.pages).find(page => page.value === 'assistant').tier") == ('free' if local else 'sharp')
     assert page.evaluate("getComputedStyle(document.documentElement).overflowY === 'auto'")
+    expect(page.locator('#assistant-preset-total')).to_have_text('57 shortcuts')
+    expect(page.locator('[data-question]')).to_have_count(7)
+    method_select = page.locator('#assistant-preset-method')
+    expect(method_select).to_have_value('worst')
+    assert 'and the worst devig method' in page.locator('[data-preset-id="nhl-atgs-circa"]').get_attribute('data-question')
+    assert page.locator('script[src^="assistant.js?v="]').count() == 1
+    assert page.locator('link[href^="assistant.css?v="]').count() == 1
     page.screenshot(path=str(Path(tempfile.gettempdir()) / f'evsharps-assistant-initial-{width}.png'), full_page=True)
-    page.locator('[data-question]').nth(1).click()
-    assert 'NHL' in page.locator('#assistant-question').input_value()
-    page.locator('#assistant-send').click()
+
+    page.locator('#assistant-preset-sport').select_option('nfl')
+    expect(page.locator('[data-question]')).to_have_count(9)
+    expect(method_select).to_be_hidden()
+    page.locator('#assistant-preset-sport').select_option('all')
+    page.locator('[data-topic="all"]').click()
+    expect(page.locator('[data-question]')).to_have_count(57)
+    history_question = page.locator('[data-preset-id="nhl-results-profit"]').get_attribute('data-question')
+    recommendation_question = page.locator('[data-preset-id="recommendations-all"]').get_attribute('data-question')
+    for value, label in [('worst', 'Worst'), ('probit', 'Probit'), ('mult', 'Multiplicative'), ('add', 'Additive'), ('power', 'Power')]:
+        method_select.select_option(value)
+        for preset_id in ['nhl-atgs-circa', 'nhl-sog-pn', 'nba-pts-circa']:
+            button = page.locator(f'[data-preset-id="{preset_id}"]')
+            assert f'and the {label.lower()} devig method' in button.get_attribute('data-question')
+            expect(button.locator('span')).to_contain_text(label)
+        assert page.locator('[data-preset-id="nhl-results-profit"]').get_attribute('data-question') == history_question
+        assert page.locator('[data-preset-id="recommendations-all"]').get_attribute('data-question') == recommendation_question
+        assert page.locator('[data-question]').evaluate_all("buttons => buttons.every(b => !b.dataset.question.includes('{devig_method}'))")
+    selected_method, selected_label = {1280: ('power', 'Power'), 390: ('mult', 'Multiplicative'), 320: ('add', 'Additive')}[width] if local else ('probit', 'Probit')
+    method_select.select_option(selected_method)
+    assert page.evaluate("new Set(ASSISTANT_PRESETS.map(p => p.id)).size === 57 && ASSISTANT_PRESETS.every(p => p.question.length < 2500)")
+    page.locator('#assistant-preset-sport').select_option('nhl')
+    expect(page.locator('[data-question]')).to_have_count(22)
+    page.locator('#assistant-preset-search').fill('Pinnacle')
+    expect(page.locator('[data-question]')).to_have_count(4)
+    page.locator('#assistant-preset-sport').select_option('nfl')
+    expect(page.locator('#assistant-preset-empty')).to_be_visible()
+    page.locator('#assistant-preset-reset').click()
+    expect(page.locator('[data-question]')).to_have_count(57)
+    page.locator('[data-topic="movement"]').click()
+    expect(page.locator('[data-question]')).to_have_count(12)
+    expect(method_select).to_be_hidden()
+    page.locator('#assistant-preset-sport').select_option('mlb')
+    expect(page.locator('[data-question]')).to_have_count(1)
+    expect(page.locator('[data-question] strong')).to_have_text('MLB: Biggest moves')
+    page.locator('#assistant-preset-sport').select_option('all')
+    page.locator('[data-topic="popular"]').click()
+    page.locator('#assistant-preset-search').fill('quarter-Kelly')
+    expect(page.locator('[data-question]')).to_have_count(4)
+    page.locator('#assistant-preset-search').fill('')
+    expect(page.locator('[data-question]')).to_have_count(7)
+    assert len(requests) == 0, 'Browsing must not spend a question'
+    page.locator('[data-preset-id="nhl-atgs-circa"]').click()
+    expect(page.locator('.assistant-message[data-role="user"]')).to_have_count(1)
+    expect(page.locator('#assistant-send')).to_be_disabled()
+    expect(page.locator('#assistant-intro')).not_to_have_attribute('open', '')
+    page.locator('#assistant-intro summary').click()
+    page.locator('[data-topic="all"]').click()
+    for button in page.locator('[data-question]').all():
+        expect(button).to_be_disabled()
+    assert len(requests) == 1
+    assert requests[0]['messages'][0]['content'].startswith('Show up to 5 current positive-EV NHL anytime goalscorer plays versus Circa')
+    assert f'and the {selected_label.lower()} devig method' in requests[0]['messages'][0]['content']
+    hold_response[0] = False
+    reply(pending_routes.pop())
     expect(page.locator('.assistant-message[data-role="assistant"]')).to_have_count(1)
-    expect(page.locator('.assistant-sources a')).to_have_count(1)
+    expect(page.locator('.assistant-sources a')).to_have_count(2)
+    expect(page.locator('.assistant-message strong')).to_have_text([
+        '+8u', 'SOG', 'Brandt Clarke under 1.5 shots', '+123 at NV', '+5.54% EV',
+        'Jonathan Lekkerimäki over 1.5 shots', 'Miro Heiskanen under 0.5 assists', 'two-line bold phrase',
+    ])
+    expect(page.locator('.assistant-message-body ul li')).to_have_count(2)
+    expect(page.locator('.assistant-message-body ol li')).to_have_count(1)
+    expect(page.locator('.assistant-message-body h3')).to_have_text('Assists')
+    expect(page.locator('.assistant-message-body code')).to_have_text('pn;1')
+    expect(page.locator('.assistant-message-table th')).to_have_count(5)
+    expect(page.locator('.assistant-message-table tbody tr')).to_have_count(2)
+    expect(page.locator('.assistant-message-table tbody tr').first.locator('td').last).to_have_text('−3.39 pp')
+    assert page.locator('.assistant-message-table').evaluate('el => el.clientWidth <= el.parentElement.clientWidth')
+    assert '**' not in page.locator('.assistant-message-body').inner_text()
+    assert page.locator('.assistant-message-body a').count() == 0
+    assert page.locator('.assistant-message strong').first.evaluate('el => Number(getComputedStyle(el).fontWeight) >= 700')
+    expect(page.locator('.assistant-sources small').nth(1)).to_have_text('Source updated: Dec 5, 2026, 7:54 PM EST · 2 books')
     expect(page.locator('#assistant-allowance')).to_have_text('19 questions left today')
     assert page.evaluate('window.injected === undefined')
     assert page.locator('#assistant-messages img').count() == 0
     assert requests[0]['messages'][0]['role'] == 'user'
+    page.screenshot(path=str(Path(tempfile.gettempdir()) / f'evsharps-assistant-formatting-{width}.png'), full_page=True)
 
-    page.locator('#assistant-question').fill('What about multiplicative?')
+    page.locator('#assistant-question').fill('What about **multiplicative**?')
     page.locator('#assistant-question').press('Enter')
     expect(page.locator('.assistant-message[data-role="assistant"]')).to_have_count(2)
     assert [entry['role'] for entry in requests[-1]['messages']] == ['user', 'assistant', 'user']
+    assert page.locator('.assistant-message[data-role="user"] strong').count() == 0
 
     next_status[0] = 429
     page.locator('#assistant-question').fill('Try another method')
@@ -74,16 +173,43 @@ def check(browser, base, width):
     expect(page.locator('.assistant-message[data-role="assistant"]')).to_have_count(3)
     assert len(requests[-1]['messages']) == 5
 
+    # The picker stays available mid-conversation and supports keyboard activation.
+    page.locator('#assistant-intro summary').click()
+    page.locator('#assistant-preset-search').fill('quarter-Kelly')
+    preset = page.locator('[data-preset-id="learn-kelly"]')
+    preset.focus()
+    preset.press('Enter')
+    expect(page.locator('.assistant-message[data-role="assistant"]')).to_have_count(4)
+    assert len(requests[-1]['messages']) == 7
+    assert requests[-1]['messages'][-1]['content'].startswith('Explain flat 1u versus quarter-Kelly')
+
+    page.locator('#assistant-intro summary').click()
+    page.locator('#assistant-preset-search').fill('')
+    page.locator('[data-topic="movement"]').click()
+    expect(method_select).to_be_hidden()
+    page.locator('[data-preset-id="movement-nhl-shortening"]').click()
+    expect(page.locator('.assistant-message[data-role="assistant"]')).to_have_count(5)
+    sent = requests[-1]['messages'][-1]['content']
+    assert 'Movement page' in sent and 'NHL largest increases in fair probability' in sent
+    assert 'last 6 hours' in sent and 'sportsbook consensus' in sent and 'percentage points' in sent
+    assert selected_label.lower() + ' devig method' not in sent
+
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
     path = Path(tempfile.gettempdir()) / f'evsharps-assistant-{width}.png'
     page.screenshot(path=str(path), full_page=True)
     page.locator('#assistant-clear').click()
     expect(page.locator('.assistant-message')).to_have_count(0)
     expect(page.locator('#assistant-intro')).to_be_visible()
+    expect(page.locator('#assistant-intro')).to_have_attribute('open', '')
+    expect(method_select).to_have_value(selected_method)
 
     page.evaluate("window.testAuthChanged('SIGNED_OUT', null)")
-    expect(page.locator('#assistant-send')).to_be_disabled()
-    expect(page.locator('#assistant-signin')).to_be_visible()
+    if local:
+        expect(page.locator('#assistant-send')).to_be_enabled()
+        expect(page.locator('#assistant-signin')).to_be_hidden()
+    else:
+        expect(page.locator('#assistant-send')).to_be_disabled()
+        expect(page.locator('#assistant-signin')).to_be_visible()
     expect(page.locator('.assistant-message')).to_have_count(0)
     for message in ['Ask AI is currently limited to admin testing. Sharp member access is not open yet.',
                     'Ask AI requires a Sharp membership.']:
@@ -102,7 +228,43 @@ def check(browser, base, width):
         assert len(requests) == before
     assert not errors, errors
     page.close()
-    print(f'PASS {width}px: MCP chat UI, sources, history, error/retry, sign-out, admin/Sharp access denials, no overflow or script execution.', flush=True)
+    print(f'PASS {width}px ({"local" if local else "production"}): 57 presets, movement shortcuts, five devig options, {selected_label} submitted, filtering, keyboard, formatting, retry, auth and no overflow.', flush=True)
+
+
+def check_signed_out_local(browser, base):
+    for auth_script in [
+        "window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:null}}),onAuthStateChange:()=>{}}})}",
+        "window.supabase=undefined",
+    ]:
+        page = browser.new_page()
+        page.add_init_script(auth_script)
+        page.route('https://**/*', lambda route: route.fulfill(body='', content_type='application/javascript'))
+        requests = []
+
+        def status(route):
+            requests.append(route.request)
+            route.fulfill(json={'available': True})
+
+        def chat(route):
+            requests.append(route.request)
+            route.fulfill(json={'answer': 'Local answer', 'remaining_today': 19})
+
+        page.route('**/api/assistant/status', status)
+        page.route('**/api/assistant/chat', chat)
+        page.goto(base + '/assistant.html')
+        expect(page.locator('#assistant-send')).to_be_enabled()
+        expect(page.locator('#assistant-signin')).to_be_hidden()
+        assert page.evaluate("PAGE_SECTIONS.some(section => section.pages.some(page => page.value === 'assistant'))")
+        page.locator('[data-preset-id="nhl-atgs-circa"]').click()
+        expect(page.locator('.assistant-message[data-role="assistant"]')).to_have_text('+EV SharpsLocal answer')
+        assert 'and the worst devig method' in requests[-1].post_data_json['messages'][0]['content']
+        assert requests and all('authorization' not in request.headers for request in requests)
+        page.route('**/api/assistant/status', lambda route: route.fulfill(json={'available': False, 'message': 'Configure OPENAI_API_KEY in the API environment.'}))
+        page.locator('#assistant-clear').click()
+        expect(page.locator('#assistant-status')).to_contain_text('OPENAI_API_KEY')
+        expect(page.locator('#assistant-send')).to_be_disabled()
+        page.close()
+    print('PASS localhost: signed-out chat works with or without Supabase, no empty bearer tokens, and missing API settings are displayed.', flush=True)
 
 
 def main():
@@ -113,6 +275,8 @@ def main():
             browser = p.chromium.launch(args=['--disable-logging', '--log-file=' + str(Path(tempfile.gettempdir()) / 'evsharps-assistant-chromium.log')])
             for width in [1280, 390, 320]:
                 check(browser, f'http://127.0.0.1:{server.server_port}', width)
+            check(browser, 'https://evsharps.com', 1280, local=False)
+            check_signed_out_local(browser, f'http://127.0.0.1:{server.server_port}')
             browser.close()
     finally:
         server.shutdown()

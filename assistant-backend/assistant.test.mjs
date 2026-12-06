@@ -28,7 +28,7 @@ test('real MCP discovery and calls validate inputs and return scoped, side-aware
   const tools = await createAssistantTools({ tier: 'free', readOdds: async input => { seen.push(input); return odds; },
     readPresets: async () => ({ available: true, records, updated: '2026-12-03' }) });
   try {
-    assert.equal(tools.definitions.length, 4);
+    assert.equal(tools.definitions.length, 6);
     const answer = await tools.call('search_props', { sport: 'nba', minimum_hit_rate: 70 });
     assert.equal(answer.rows.length, 1);
     assert.equal(answer.rows[0].side, 'over');
@@ -143,18 +143,18 @@ function routeHarness(overrides = {}) {
     supabase: { auth: { getUser: async token => token === 'valid' ? { data: { user: { id: adminId } } } : { error: true } } },
     getTier: async () => 'free', json: () => () => {},
     getEV: async args => { requests.push(args); return gzipSync(JSON.stringify(odds)); },
-    getSnapshotMetadata: () => ({ dataset: 'nba' }),
+    getSnapshotMetadata: () => ({ dataset: 'nba', version: '2026-12-05T00:00:00Z' }),
     reserveBudget: async () => { reserved++; return { remaining_today: 19 }; },
     fetchImpl: async () => { modelCalls++; return Response.json({ output: [{ type: 'message', content: [{ type: 'output_text', text: 'Done' }] }] }); },
     ...overrides,
     makeTools: async options => { toolInits++; return makeTools(options); },
   });
   return { requests, reserved: () => reserved, modelCalls: () => modelCalls, toolInits: () => toolInits,
-    call: async (method, path, authorization, body, headers = {}) => {
+    call: async (method, path, authorization, body, headers = {}, request = {}) => {
       const res = new EventEmitter(); res.statusCode = 200;
       res.set = () => res; res.status = code => { res.statusCode = code; return res; };
       res.json = data => { res.body = data; res.writableEnded = true; return res; };
-      await routes.get(`${method} ${path}`)({ headers: { ...headers, authorization }, body }, res);
+      await routes.get(`${method} ${path}`)({ ...request, headers: { ...headers, authorization }, body }, res);
       return res;
     } };
 }
@@ -165,6 +165,59 @@ function assertNoUsage(h) {
   assert.equal(h.toolInits(), 0);
   assert.deepEqual(h.requests, []);
 }
+
+function queuedRoute(timeoutMs = 1000) {
+  let finish, started, calls = 0, denySecond = false;
+  const firstStarted = new Promise(resolve => { started = resolve; });
+  const gate = new Promise(resolve => { finish = resolve; });
+  const h = routeHarness({
+    env: { ...enabledEnv, ASSISTANT_ACCESS_MODE: 'sharp', ASSISTANT_MAX_CONCURRENT: '1', ASSISTANT_MAX_QUEUED: '2', ASSISTANT_QUEUE_TIMEOUT_MS: String(timeoutMs) },
+    supabase: { auth: { getUser: async token => ({ data: { user: { id: token } } }) } },
+    getTier: async token => denySecond && token === 'Bearer b' ? 'free' : 'sharp',
+    fetchImpl: async () => {
+      if (++calls === 1) { started(); await gate; }
+      return Response.json({ output: [{ type: 'message', content: [{ type: 'output_text', text: 'Done' }] }] });
+    },
+  });
+  return { h, firstStarted, finish: () => finish(), revoke: () => { denySecond = true; } };
+}
+
+test('queued chats reserve allowance only when admitted, and duplicate users cannot queue twice', async () => {
+  const { h, firstStarted, finish } = queuedRoute();
+  const first = h.call('POST', '/api/assistant/chat', 'Bearer a', question);
+  await firstStarted;
+  const second = h.call('POST', '/api/assistant/chat', 'Bearer b', question);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.reserved(), 1);
+  assert.equal((await h.call('POST', '/api/assistant/chat', 'Bearer b', question)).statusCode, 429);
+  finish();
+  const responses = await Promise.all([first, second]);
+  assert.ok(responses.every(res => res.body.answer === 'Done'));
+  assert.equal(h.reserved(), 2);
+});
+
+test('membership is rechecked after queueing and a downgrade consumes no question', async () => {
+  const { h, firstStarted, finish, revoke } = queuedRoute();
+  const first = h.call('POST', '/api/assistant/chat', 'Bearer a', question);
+  await firstStarted;
+  const second = h.call('POST', '/api/assistant/chat', 'Bearer b', question);
+  await new Promise(resolve => setImmediate(resolve));
+  revoke(); finish(); await first;
+  assert.equal((await second).statusCode, 403);
+  assert.equal(h.reserved(), 1);
+  assert.equal((await h.call('POST', '/api/assistant/chat', 'Bearer c', question)).body.answer, 'Done');
+});
+
+test('queue timeouts consume no allowance and leave the active chat intact', async () => {
+  const { h, firstStarted, finish } = queuedRoute(10);
+  const first = h.call('POST', '/api/assistant/chat', 'Bearer a', question);
+  await firstStarted;
+  const second = await h.call('POST', '/api/assistant/chat', 'Bearer b', question);
+  assert.equal(second.statusCode, 429);
+  assert.match(second.body.error, /did not use a question/);
+  assert.equal(h.reserved(), 1);
+  finish(); assert.equal((await first).body.answer, 'Done');
+});
 
 test('disabled and unauthenticated requests cannot spend model credits', async () => {
   const h = routeHarness();
@@ -179,6 +232,71 @@ test('disabled and unauthenticated requests cannot spend model credits', async (
     assert.equal((await disabled.call('POST', '/api/assistant/chat', 'Bearer valid', question)).statusCode, 503);
     assertNoUsage(disabled);
   }
+});
+
+test('local development works without Supabase and keeps Sharp data and the usage allowance', async () => {
+  for (const [host, remoteAddress] of [['localhost', '127.0.0.1'], ['127.0.0.1', '::ffff:127.0.0.1'], ['[::1]', '::1']]) {
+    const site = `http://${host}:3000`, headers = { host: `${host}:5001`, origin: site };
+    const request = { socket: { remoteAddress } }, users = [];
+    const h = routeHarness({ site,
+      supabase: { auth: { getUser: async () => { throw new Error('Local access should not use Supabase'); } } },
+      getTier: async () => { throw new Error('Local access should not need a subscription'); },
+      reserveBudget: async id => { users.push(id); return { remaining_today: 19 }; },
+      makeTools: async options => {
+        assert.equal(options.tier, 'sharp');
+        await options.readOdds({ sport: 'nba' });
+        return { definitions: [], sources: () => [], close: async () => {} };
+      },
+    });
+    assert.equal((await h.call('GET', '/api/assistant/status', undefined, undefined, headers, request)).body.available, true);
+    const result = await h.call('POST', '/api/assistant/chat', undefined, question, headers, request);
+    assert.equal(result.statusCode, 200);
+    assert.equal(result.body.remaining_today, 19);
+    assert.deepEqual(users, ['local-development']);
+    assert.deepEqual(h.requests, [{ props: 'nba', free: false }]);
+    assert.equal(h.modelCalls(), 1);
+  }
+});
+
+test('local access cannot be enabled by remote, cross-site, forwarded, or production requests', async () => {
+  const site = 'http://localhost:3000';
+  const headers = { host: 'localhost:5001', origin: site };
+  const request = { socket: { remoteAddress: '127.0.0.1' } };
+  for (const variant of [
+    { request: { socket: { remoteAddress: '192.0.2.10' } } },
+    { request: { socket: { remoteAddress: '192.0.2.10' }, ip: '127.0.0.1' }, headers: { ...headers, 'x-forwarded-for': '127.0.0.1' } },
+    { headers: { ...headers, origin: 'https://untrusted.example' } },
+    { headers: { ...headers, origin: 'http://localhost:3001' } },
+    { headers: { ...headers, origin: 'null' } },
+    { headers: { host: headers.host } },
+    { headers: { ...headers, host: 'localhost.evil.example:5001', 'x-forwarded-host': 'localhost:5001' } },
+    { headers: { ...headers, host: 'user@localhost:5001' } },
+    { options: { site: 'https://evsharps.com' } },
+    { options: { site: 'http://localhost.evil.example:3000' } },
+    { options: { env: { ...enabledEnv, NODE_ENV: 'production' } } },
+  ]) {
+    const h = routeHarness({ site, ...variant.options });
+    for (const [method, path] of [['GET', 'status'], ['POST', 'chat']]) {
+      const result = await h.call(method, `/api/assistant/${path}`, undefined, question, variant.headers || headers, variant.request || request);
+      assert.equal(result.statusCode, 401, JSON.stringify(variant));
+    }
+    assertNoUsage(h);
+  }
+});
+
+test('local setup diagnostics do not enable an unconfigured assistant or expose settings remotely', async () => {
+  const h = routeHarness({ site: 'http://localhost:3000', env: {} });
+  const headers = { host: 'localhost:5001', origin: 'http://localhost:3000' };
+  const request = { socket: { remoteAddress: '127.0.0.1' } };
+  const status = await h.call('GET', '/api/assistant/status', undefined, undefined, headers, request);
+  assert.equal(status.body.available, false);
+  for (const key of ['ASSISTANT_ENABLED=true', 'OPENAI_API_KEY', 'ASSISTANT_USAGE_FILE']) assert.ok(status.body.message.includes(key));
+  const chat = await h.call('POST', '/api/assistant/chat', undefined, question, headers, request);
+  assert.equal(chat.statusCode, 503);
+  assert.equal(chat.body.error, status.body.message);
+  const remote = await h.call('GET', '/api/assistant/status', undefined, undefined, headers, { socket: { remoteAddress: '192.0.2.10' } });
+  assert.doesNotMatch(remote.body.message, /OPENAI_API_KEY/);
+  assertNoUsage(h);
 });
 
 test('only the specified admin can test by default or in explicit admin mode, regardless of the old tester list', async () => {
@@ -208,9 +326,22 @@ test('the verified admin can test with Sharp data without needing a paid subscri
   assert.equal(answer.statusCode, 200);
   assert.deepEqual(h.requests, [{ props: 'nba', free: false }]);
   assert.equal(h.reserved(), 1); assert.equal(h.modelCalls(), 1);
-  const wrong = routeHarness({ getSnapshotMetadata: () => ({ dataset: 'nba_free' }), makeTools: async options => options.readOdds({ sport: 'nba' }) });
+  const wrong = routeHarness({ getSnapshotMetadata: () => ({ dataset: 'nba_free', version: '2026-12-05T00:00:00Z' }), makeTools: async options => options.readOdds({ sport: 'nba' }) });
   assert.equal((await wrong.call('POST', '/api/assistant/chat', 'Bearer valid', question)).statusCode, 503);
   assert.equal(wrong.modelCalls(), 0);
+});
+
+test('ATGS tools read the separate Sharp snapshot and still reject a free or wrong dataset', async () => {
+  for (const dataset of ['atgs', 'atgs_free', 'nhl']) {
+    const h = routeHarness({ getSnapshotMetadata: () => ({ dataset, version: '2026-12-05T00:00:00Z' }), makeTools: async options => {
+      await options.readOdds({ sport: 'nhl', prop: 'atgs' });
+      return { definitions: [], sources: () => [], close: async () => {} };
+    } });
+    const result = await h.call('POST', '/api/assistant/chat', 'Bearer valid', question);
+    assert.equal(result.statusCode, dataset === 'atgs' ? 200 : 503);
+    assert.deepEqual(h.requests, [{ props: 'atgs', free: false }]);
+    assert.equal(h.modelCalls(), dataset === 'atgs' ? 1 : 0);
+  }
 });
 
 test('Sharp rollout admits only the admin and server-verified Sharp members, ignoring client tier claims', async () => {

@@ -9,20 +9,29 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-MODULES = ('assistant-route.mjs', 'assistant-tools.mjs', 'assistant-records.mjs', 'assistant-budget.mjs')
+MODULES = ('assistant-route.mjs', 'assistant-tools.mjs', 'assistant-odds.mjs', 'assistant-records.mjs', 'assistant-budget.mjs',
+           'assistant-datasets.mjs', 'assistant-cache.mjs', 'assistant-data.mjs', 'assistant-reports.mjs', 'assistant-movement.mjs', 'assistant-queue.mjs')
 IMPORT = "import { registerAssistantRoutes } from './assistant-backend/assistant-route.mjs';"
-REGISTER = "registerAssistantRoutes(app, { supabase, getTier, getEV, getSnapshotMetadata, json: express.json, site: SITE });"
+MOVEMENT_IMPORT = "import * as assistantMovement from './line_movement.mjs';"
+LEGACY_REGISTER = "registerAssistantRoutes(app, { supabase, getTier, getEV, getSnapshotMetadata, json: express.json, site: SITE });"
+REGISTER = "registerAssistantRoutes(app, { supabase, getTier, getEV, getSnapshotMetadata, json: express.json, site: SITE, movement: assistantMovement });"
 
 
 def prepare(api):
     path = api / 'api.js'
     original = path.read_text(encoding='utf-8')
     updated = original
+    if not (api / 'line_movement.mjs').is_file():
+        raise ValueError('The API Movement engine (line_movement.mjs) is required.')
     if IMPORT not in updated:
         anchor = "import 'dotenv/config';"
         if updated.count(anchor) != 1:
             raise ValueError('Cannot locate the API import insertion point.')
         updated = updated.replace(anchor, anchor + '\n' + IMPORT)
+    if MOVEMENT_IMPORT not in updated:
+        updated = updated.replace(IMPORT, IMPORT + '\n' + MOVEMENT_IMPORT)
+    if LEGACY_REGISTER in updated:
+        updated = updated.replace(LEGACY_REGISTER, REGISTER)
     if REGISTER not in updated:
         anchor = 'registerRefreshIntervalsRoute(app, { getEV, sendGzip, getSnapshotMetadata });'
         if updated.count(anchor) != 1:

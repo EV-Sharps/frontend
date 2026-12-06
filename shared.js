@@ -272,7 +272,7 @@ const PAGE_SECTIONS = [
 			{ label: "Bonus Bet Hedges", value: "hedge", tier: "analyst" },
 			{ label: "Arbs & Middles", value: "arb", tier: "sharp" },
 			{ label: "Calculators", value: "calculators", tier: "free" },
-			//{ label: "Ask AI (Beta)", value: "assistant", tier: "free" },
+			{ label: "Ask AI (Beta)", value: "assistant", tier: IS_LOCALHOST ? "free" : "sharp" },
 			{ label: "Line Movement / All Sports", value: "movement?sport=soccer", tier: "sharp" },
 			{ label: "⚾ NCAA", value: "baseball_ncaa", tier: "sharp" },
 			{ label: "⚽ Soccer", value: "soccer", tier: "analyst" },

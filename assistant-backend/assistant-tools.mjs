@@ -1,6 +1,9 @@
 import { McpServer, InMemoryTransport } from '@modelcontextprotocol/server';
 import { Client } from '@modelcontextprotocol/client';
 import { z } from 'zod';
+import { marketCode, oddsDataset, feedClock, gameTiming, searchPositiveEV } from './assistant-odds.mjs';
+import { ODDS_SPORTS, HISTORY_SPORTS, MOVEMENT_SPORTS, MOVEMENT_WINDOWS, DATASETS, oddsDatasets } from './assistant-datasets.mjs';
+import { selectOddsRows } from './assistant-cache.mjs';
 
 const number = value => value == null || typeof value === 'boolean' || String(value).trim() === ''
   ? null : Number.isFinite(Number(value)) ? Number(value) : null;
@@ -56,8 +59,17 @@ export function rankPresets(records, options) {
   return { total_matches: result.length, rows: result.slice(0, limit) };
 }
 
-export async function createAssistantTools({ readOdds, readPresets, tier, site = 'https://evsharps.com', signal }) {
+export async function createAssistantTools({ readOdds, readPresets, queryPositiveEV, queryRecommendations, queryDevigResults, queryMovement,
+  tier, site = 'https://evsharps.com', signal, now = Date.now }) {
   const server = new McpServer({ name: 'evsharps-research', version: '0.1.0' });
+  const feeds = new Map();
+  const loadFeed = async (sport, prop) => {
+    const dataset = oddsDataset(sport, prop);
+    if (!feeds.has(dataset)) feeds.set(dataset, readOdds({ sport, prop, tier, signal }));
+    const feed = await feeds.get(dataset);
+    if (!Array.isArray(feed?.data)) throw new Error('Invalid odds feed');
+    return feed;
+  };
   const sources = new Map();
   const source = (label, path, updated) => {
     const url = new URL(path, site);
@@ -71,41 +83,125 @@ export async function createAssistantTools({ readOdds, readPresets, tier, site =
       try {
         signal?.throwIfAborted();
         const data = await run(args);
-        return { content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data };
+        const text = JSON.stringify(data);
+        if (Buffer.byteLength(text) > 20000) throw new Error('Tool result is too large');
+        return { content: [{ type: 'text', text }], structuredContent: data };
       } catch (_) {
         return { isError: true, content: [{ type: 'text', text: 'This dataset is temporarily unavailable. Do not invent results; ask the user to try again.' }] };
       }
     });
   }
-  tool('search_props', 'Search NBA or NHL props in the latest published feed permitted by this account. Prices and hit rates describe the row side. Returns recorded prices, not newly calculated EV. Report feed dates; never call an old feed live. Use exact market codes from get_available_markets.', z.object({
-    sport: z.enum(['nba', 'nhl']), player: z.string().max(80).optional(), prop: z.string().max(40).optional(),
+  tool('search_props', 'Search compact NBA or NHL selections and hit rates. Fetch book quotes with get_prop_details when needed. NHL ATGS (anytime goalscorer) is supported via prop=atgs in its separate feed; shots on goal uses sog. For +EV questions use search_positive_ev instead. Game dates are America/New_York; use game_status and starts_at, not a comparison with UTC calendar dates.', z.object({
+    sport: z.enum(ODDS_SPORTS), player: z.string().max(80).optional(), prop: z.string().max(40).optional(),
     side: z.enum(['over', 'under', 'either']).default('either'),
     hit_rate_period: z.enum(periods).default('L10'), minimum_hit_rate: z.number().min(0).max(100).optional(),
     limit: z.number().int().min(1).max(15).default(8),
   }), async args => {
-    const feed = await readOdds({ sport: args.sport, tier, signal });
-    if (!Array.isArray(feed?.data)) throw new Error('Invalid odds feed');
-    const matches = feed.data.filter(row => (!args.player || String(row.player || '').toLowerCase().includes(args.player.toLowerCase()))
-      && (!args.prop || row.prop === args.prop)
-      && (args.side === 'either' || !!row.under === (args.side === 'under')))
+    args.prop = marketCode(args.prop);
+    const feed = await loadFeed(args.sport, args.prop), asOf = now();
+    const matches = selectOddsRows(feed, args).filter(row => !row.blurred && (args.side === 'either' || !!row.under === (args.side === 'under')))
       .map(row => ({ row, rate: hitRate(row, args.hit_rate_period, args.sport) }))
       .filter(({ rate }) => args.minimum_hit_rate == null || rate !== null && rate >= args.minimum_hit_rate);
     matches.sort((a, b) => (b.rate ?? -1) - (a.rate ?? -1));
-    return { source: source(`${args.sport.toUpperCase()} props`, args.sport, feed.updated),
+    return { source: source(`${args.sport.toUpperCase()} ${args.prop === 'atgs' ? 'ATGS' : 'props'}`, oddsDataset(args.sport, args.prop), feed.updated),
+      ...feedClock(asOf),
+      snapshot: feed.snapshot,
       filters: args, sorted_by: `${args.hit_rate_period} hit rate descending`, total_matches: matches.length,
       rows: matches.slice(0, args.limit).map(({ row, rate }) => ({
-        player: row.player, game: row.game, date: row.dt, team: row.team, market: row.prop,
+        player: row.player, game: row.game, ...gameTiming(feed, row, asOf), team: row.team, market: row.prop,
         line: row.handicap, side: row.under ? 'under' : 'over', hit_rate_percent: rate,
         hit_rate_sample: row.hitRates?.[args.hit_rate_period]?.t ?? null,
-        book_prices_over_under: Object.fromEntries(Object.entries(row.bookOdds || {}).slice(0, 24)),
       })) };
   });
-  tool('get_available_markets', 'List supported NBA/NHL market codes and preset methods. Start here if the user requests an unfamiliar market. This first version searches odds for NBA/NHL and historical presets for NBA/NHL/NFL.', z.object({ sport: z.enum(['nba', 'nhl']) }), async ({ sport }) => {
-    const feed = await readOdds({ sport, tier, signal });
-    if (!Array.isArray(feed?.data)) throw new Error('Invalid feed');
-    return { sport, markets: [...new Set(feed.data.map(row => row.prop))].filter(Boolean).sort(),
-      source: source(`${sport.toUpperCase()} props`, sport, feed.updated),
+  tool('get_available_markets', 'List NBA/NHL market codes, published build versions and preset methods. ATGS means anytime goalscorer; SOG means shots on goal. Use search_positive_ev for +EV to Circa or Pinnacle (pn).', z.object({ sport: z.enum(ODDS_SPORTS) }), async ({ sport }) => {
+    const datasets = oddsDatasets(sport);
+    const reports = await Promise.allSettled(datasets.map(dataset => loadFeed(sport, DATASETS[dataset].market)));
+    const loaded = reports.flatMap((report, i) => report.status === 'fulfilled' ? [{ feed: report.value, dataset: datasets[i] }] : []);
+    if (!loaded.length) throw new Error('No available feeds');
+    return { sport, markets: [...new Set(loaded.flatMap(({ feed }) => feed.data.map(row => row.prop)))].filter(Boolean).sort(),
+      sources: loaded.map(({ feed, dataset }) => source(DATASETS[dataset].label, DATASETS[dataset].page, feed.updated)),
+      builds: loaded.map(({ feed, dataset }) => ({ dataset, ...feed.snapshot, rows: feed.data.length })),
+      unavailable_datasets: datasets.filter((_, i) => reports[i].status === 'rejected'),
+      ...feedClock(now()),
       preset_methods: methods, note: 'Some sports or price sources have no records for particular methods.' };
+  });
+  tool('search_positive_ev', 'Calculate and rank positive EV for NBA/NHL props against Circa or Pinnacle. Interpret "+EV to/vs Circa" as reference_book=circa and "to/vs Pinnacle" as reference_book=pn, with betting_book=best unless specified. NHL ATGS is prop=atgs and defaults to over (to score); only request under or either if the user asks. SOG uses prop=sog and defaults to either side. Uses actual two-sided reference odds, the site devig math, and fee-adjusted offered prices. Defaults to the site worst method (minimum power/multiplicative/additive); disclose the method. Only upcoming games and quotes no older than 10 minutes qualify. Trust tool time checks across UTC midnight.', z.object({
+    sport: z.enum(ODDS_SPORTS), prop: z.string().min(1).max(40),
+    reference_book: z.enum(['circa', 'pn']), betting_book: z.string().regex(/^[a-z0-9_]+$/).max(20).default('best'),
+    player: z.string().max(80).optional(), side: z.enum(['over', 'under', 'either']).optional(),
+    method: z.enum(methods).default('worst'), minimum_ev: z.number().min(0).max(100).default(0),
+    limit: z.number().int().min(1).max(15).default(8),
+  }), async args => {
+    args.prop = marketCode(args.prop);
+    args.side ||= args.prop === 'atgs' ? 'over' : 'either';
+    let report, updates;
+    if (queryPositiveEV) {
+      report = await queryPositiveEV(args);
+      ({ source_updates: updates, ...report } = report);
+    } else {
+      const feed = await loadFeed(args.sport, args.prop);
+      report = searchPositiveEV(feed, args, now());
+      updates = { [args.reference_book]: typeof feed.updated === 'object' ? feed.updated?.[args.reference_book] : feed.updated };
+      for (const row of report.rows) updates[row.betting_book] = row.updated_at;
+    }
+    const params = new URLSearchParams({ prop: args.prop, devig: args.reference_book, method: args.method });
+    if (args.betting_book !== 'best') params.set('book', args.betting_book);
+    if (args.side !== 'either') params.set('ou', args.side === 'under' ? 'u' : 'o');
+    return { ...report, source: source(`${args.sport.toUpperCase()} ${args.prop.toUpperCase()} vs ${args.reference_book === 'pn' ? 'Pinnacle' : 'Circa'}`,
+      `${oddsDataset(args.sport, args.prop)}?${params}`, updates) };
+  });
+  if (queryMovement) tool('search_biggest_moves', 'Rank the biggest moves from the Movement page for one sport. Uses absolute fair-probability change in percentage points, not EV or American-odds differences. Defaults: last 6h, sportsbook consensus, side 0 (first market side, usually over/yes), either direction. Supports 1h/3h/6h/12h/today, named sportsbook references (pn=Pinnacle), markets, players/teams and games. Consensus uses matched paired sportsbook quotes and multiplicative devig. Captures are periodic, usually 30 minutes apart; started games and captures older than 60 minutes are excluded. This is captured price movement, not live offered prices or proof of sharp money. Use the current EV tool separately when asked whether a move is still +EV.', z.object({
+    sport: z.enum(MOVEMENT_SPORTS), window: z.enum(MOVEMENT_WINDOWS).default('6h'),
+    reference: z.string().regex(/^[a-z0-9][a-z0-9_]*$/).max(40).default('consensus'),
+    direction: z.enum(['all', 'shortening', 'drifting']).default('all'),
+    side: z.number().int().min(0).max(2).default(0), prop: z.string().max(60).optional(),
+    search: z.string().max(200).optional(), game: z.string().max(250).optional(),
+    limit: z.number().int().min(1).max(10).default(5),
+  }), async args => {
+    args.prop = marketCode(args.prop);
+    const report = await queryMovement(args);
+    const params = new URLSearchParams({ sport: args.sport, window: args.window, reference: args.reference,
+      side: String(args.side), direction: args.direction });
+    if (args.prop) params.set('props', args.prop);
+    if (args.search) params.set('query', args.search);
+    if (args.game) params.set('games', args.game);
+    return { ...report, source: source(`${args.sport.toUpperCase()} biggest moves`, `movement?${params}`, report.updated_at) };
+  });
+  tool('get_prop_details', 'Get additional book quotes and historical hit-rate samples for one player/market. Use only when details beyond the compact search results are needed. All book price pairs are over/under; quoted prices are raw, before exchange fees. Narrow with game and line when a player has multiple selections.', z.object({
+    sport: z.enum(ODDS_SPORTS), prop: z.string().min(1).max(40), player: z.string().min(1).max(80),
+    game: z.string().max(80).optional(), line: z.number().finite().optional(),
+    side: z.enum(['over', 'under', 'either']).default('either'),
+  }), async args => {
+    args.prop = marketCode(args.prop);
+    const feed = await loadFeed(args.sport, args.prop), at = now();
+    const rows = selectOddsRows(feed, args).filter(row => !row.blurred && (args.side === 'either' || !!row.under === (args.side === 'under')));
+    return { ...feedClock(at), snapshot: feed.snapshot, filters: args, total_matches: rows.length,
+      rows: rows.slice(0, 3).map(row => ({ player: row.player, game: row.game, market: row.prop, line: row.handicap,
+        side: row.under ? 'under' : 'over', ...gameTiming(feed, row, at),
+        prices_over_under: Object.fromEntries(Object.entries(row.bookOdds || {}).filter(([book]) => book !== 'circa' || !row.circa_blurred).slice(0, 24)),
+        hit_rates: Object.fromEntries(periods.map(period => [period, { percent: hitRate(row, period, args.sport), sample: row.hitRates?.[period]?.t ?? null }])) })),
+      source: source(`${args.sport.toUpperCase()} ${args.prop.toUpperCase()}`, oddsDataset(args.sport, args.prop), feed.updated) };
+  });
+  if (queryRecommendations) tool('search_recommendations', 'Search the published Recommendations EV build across its sports. Returns its screened subset, with quote freshness and start-time buffer rechecked now. Sorts by floor EV then EV. An empty recommendation list does not mean there are no +EV offers; use search_positive_ev for a Circa/Pinnacle comparison. Multiple books on the same play are alternatives.', z.object({
+    sport: z.string().regex(/^[a-z0-9]+$/).max(12).optional(), book: z.string().regex(/^[a-z0-9_]+$/).max(20).optional(),
+    prop: z.string().max(40).optional(), player: z.string().max(80).optional(),
+    minimum_ev: z.number().min(0).max(100).default(0), limit: z.number().int().min(1).max(10).default(5),
+  }), async args => {
+    if (args.prop) args.prop = marketCode(args.prop);
+    const report = await queryRecommendations(args);
+    return { ...report, source: source('Published recommendations', DATASETS.recommendations.page, report.generated_at) };
+  });
+  if (queryDevigResults) tool('rank_devig_results', 'Rank the published Devig Results build by profit or ROI for an explicit betting-book strategy, method, market and date range. Supports archived or opening prices and flat or quarter-Kelly stakes. Each result is a separate market/reference strategy, never pool their returns. This is the Devig Results page, not the older cheat-sheet preset windows.', z.object({
+    sport: z.enum(HISTORY_SPORTS), book: z.string().regex(/^[a-z0-9_]+$/).max(20).default('best'),
+    prop: z.string().max(40).optional(), method: z.enum(methods).default('probit'),
+    start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), end: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    price_source: z.enum(['archive', 'opening']).default('archive'), staking: z.enum(['flat', 'quarter-kelly']).default('flat'),
+    metric: z.enum(['profit', 'roi']).default('profit'), minimum_bets: z.number().int().min(1).max(100000).default(20),
+    limit: z.number().int().min(1).max(10).default(5),
+  }), async args => {
+    const report = await queryDevigResults(args);
+    return { ...report, source: source(`${args.sport.toUpperCase()} ${args.price_source} devig results`,
+      DATASETS[`devig_results_${args.sport}`].page, report.generated_at) };
   });
   tool('rank_devig_presets', 'Compare historical equal-weight devig presets by recorded ROI or total profit in units. Distinguish historical returns from future expectations. Kelly ROI requires actual settled stakes; missing data must stay missing. Use an explicit betting book; best means the recorded best-price strategy.', z.object({
     sport: z.enum(['nba', 'nhl', 'nfl']), method: z.enum(methods).default('probit'),

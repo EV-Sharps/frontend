@@ -1,7 +1,8 @@
 import { McpServer, InMemoryTransport } from '@modelcontextprotocol/server';
 import { Client } from '@modelcontextprotocol/client';
 import { z } from 'zod';
-import { marketCode, oddsDataset, feedClock, gameTiming, searchPositiveEV, bettingBookCode, BETTING_BOOK_NAMES, quoteTiming } from './assistant-odds.mjs';
+import { marketCode, oddsDataset, feedClock, gameTiming, searchPositiveEV, bettingBookCode, BETTING_BOOK_NAMES,
+  referenceBookCode, REFERENCE_BOOK_NAMES, REFERENCE_BOOK_LABELS, quoteTiming } from './assistant-odds.mjs';
 import { ODDS_SPORTS, HISTORY_SPORTS, MOVEMENT_SPORTS, MOVEMENT_WINDOWS, DATASETS, oddsDatasets } from './assistant-datasets.mjs';
 import { selectOddsRows } from './assistant-cache.mjs';
 
@@ -123,11 +124,12 @@ export async function createAssistantTools({ readOdds, readPresets, queryPositiv
       builds: loaded.map(({ feed, dataset }) => ({ dataset, ...feed.snapshot, rows: feed.data.length })),
       unavailable_datasets: datasets.filter((_, i) => reports[i].status === 'rejected'),
       ...feedClock(now()),
-      preset_methods: methods, note: 'Some sports or price sources have no records for particular methods.' };
+      preset_methods: methods, reference_books: REFERENCE_BOOK_LABELS,
+      note: 'Some sports or price sources have no records for particular methods.' };
   });
-  tool('search_positive_ev', 'Calculate positive EV for supported sports player props against Circa or Pinnacle (pn), with betting_book=best unless specified. Scoring markets atgs/attd/hr default to over (to score); request under/either only if asked. Other markets default to either side. NFL yards: pass_yd/rush_yd/rec_yd; receptions=rec. MLB strikeouts=k. Soccer shots=shots, shots on target=sot; NHL shots=sog. Discover other codes with get_available_markets. Uses two-sided reference odds, site devig math and fee-adjusted offers; default worst is minimum power/multiplicative/additive. Only upcoming games, half-point player props and quotes under 10 minutes old qualify. Trust tool time checks. Team markets are excluded.', z.object({
+  tool('search_positive_ev', 'Calculate positive EV for supported sports player props against Circa, Pinnacle (pn), Novig (nv), Kalshi (kal), Polymarket (poly) or ProphetX (px), with betting_book=best unless specified. Scoring markets atgs/attd/hr default to over (to score); request under/either only if asked. Other markets default to either side. NFL yards: pass_yd/rush_yd/rec_yd; receptions=rec. MLB strikeouts=k. Soccer shots=shots, shots on target=sot; NHL shots=sog. Discover other codes with get_available_markets. Uses raw two-sided reference odds, site devig math and fee-adjusted betting offers; default worst is minimum power/multiplicative/additive. Only upcoming games, half-point player props and quotes under 10 minutes old qualify. Trust tool time checks. Missing prediction-market quotes mean no qualifying data, not an unsupported reference. Team markets are excluded.', z.object({
     sport: z.enum(ODDS_SPORTS), prop: z.string().min(1).max(40),
-    reference_book: z.enum(['circa', 'pn']),
+    reference_book: z.enum(REFERENCE_BOOK_NAMES).describe('Reference used to estimate fair probability. Accepts feed codes or full-name aliases; prediction markets nv, kal, poly and px are supported.'),
     betting_book: z.enum(BETTING_BOOK_NAMES).default('best').describe('Betting sportsbook: dk = DraftKings, fd = FanDuel. Full-name aliases are normalized to feed codes.'),
     player: z.string().max(80).optional(), side: z.enum(['over', 'under', 'either']).optional(),
     method: z.enum(methods).default('worst'), minimum_ev: z.number().min(0).max(100).default(0),
@@ -135,6 +137,7 @@ export async function createAssistantTools({ readOdds, readPresets, queryPositiv
   }), async args => {
     args.prop = marketCode(args.prop, args.sport);
     args.side ||= ['atgs', 'attd', 'hr'].includes(args.prop) ? 'over' : 'either';
+    args.reference_book = referenceBookCode(args.reference_book);
     args.betting_book = bettingBookCode(args.betting_book);
     let report, updates;
     if (queryPositiveEV) {
@@ -149,7 +152,7 @@ export async function createAssistantTools({ readOdds, readPresets, queryPositiv
     const params = new URLSearchParams({ prop: args.prop, devig: args.reference_book, method: args.method });
     if (args.betting_book !== 'best') params.set('book', args.betting_book);
     if (args.side !== 'either') params.set('ou', args.side === 'under' ? 'u' : 'o');
-    return { ...report, source: source(`${args.sport.toUpperCase()} ${args.prop.toUpperCase()} vs ${args.reference_book === 'pn' ? 'Pinnacle' : 'Circa'}`,
+    return { ...report, source: source(`${args.sport.toUpperCase()} ${args.prop.toUpperCase()} vs ${REFERENCE_BOOK_LABELS[args.reference_book]}`,
       `${DATASETS[oddsDataset(args.sport, args.prop)].page}?${params}`, updates) };
   });
   if (queryMovement) tool('search_biggest_moves', 'Rank the biggest moves from the Movement page for one sport. Uses absolute fair-probability change in percentage points, not EV or American-odds differences. Defaults: last 6h, sportsbook consensus, side 0 (first market side, usually over/yes), either direction. Supports 1h/3h/6h/12h/today, named sportsbook references (pn=Pinnacle), markets, players/teams and games. Consensus uses matched paired sportsbook quotes and multiplicative devig. Captures are periodic, usually 30 minutes apart; started games and captures older than 60 minutes are excluded. This is captured price movement, not live offered prices or proof of sharp money. Use the current EV tool separately when asked whether a move is still +EV.', z.object({

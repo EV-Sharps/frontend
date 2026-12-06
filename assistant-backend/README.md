@@ -8,7 +8,7 @@ needed for this website chat.
 
 Nine read-only tools search player props for NBA, NHL, NFL, MLB, WNBA, college
 football/basketball, soccer and the World Cup, fetch selection details,
-calculate positive EV against Circa or Pinnacle, discover markets, search the
+calculate positive EV against Circa, Pinnacle, Novig, Kalshi, Polymarket or ProphetX, discover markets, search the
 published Recommendations build, rank NBA/NHL/NFL Devig Results, compare the older
 cheat-sheet preset records, rank the biggest moves from Movement, and explain site terms.
 Separate scorer feeds are NHL `atgs`, NFL `attd` (page `tds`), and MLB `dingers`
@@ -19,7 +19,7 @@ as unsupported sports. Historical reports remain NBA/NHL/NFL only.
 Responses contain source links and source timestamps. No bets,
 account changes, or table changes are performed.
 
-The frontend includes 145 searchable quick questions in `assistant-presets.js`,
+The frontend includes 265 searchable quick questions in `assistant-presets.js`,
 grouped by topic and sport. Selecting one sends it through the same chat route
 and allowance as a typed question. Live EV questions offer Worst (default),
 Probit, Multiplicative, Additive and Power in the EV devig method selector; the
@@ -28,13 +28,19 @@ conversation. Answers render bold text, simple lists, tables, headings and inlin
 using DOM text nodes; model HTML is never executed. Assistant asset URLs are
 versioned in `assistant.html` so a page refresh loads formatting/UI updates.
 
-The EV tool uses the requested reference book's two-sided odds at the same line
+EV references are `circa`, `pn`, `nv`, `kal`, `poly` and `px`; each has quick questions
+for the supported markets. Full-name aliases also normalize to these feed codes
+before validation of the reference, result caching and source-link creation.
+The EV tool uses the requested reference book's raw two-sided odds at the same line
 and side, with the odds pages' devig formulas. Its default `worst` method takes
 the minimum of power, multiplicative and additive; `probit` is also available.
 Best-price searches exclude Circa/Pinnacle as betting books and adjust Kalshi,
-Novig and ProphetX prices for the fees modeled by the site. Unsupported books are
+Novig and ProphetX betting prices for the fees modeled by the site; reference quotes
+remain raw, matching the odds pages. Polymarket is also supported as a betting book.
+Unsupported books are
 excluded. Only player props for upcoming games with known start times, half-point lines and quotes
-updated within ten minutes qualify. Missing reference sides are not inferred.
+updated within ten minutes qualify. Missing reference sides are not inferred;
+missing/stale prediction-market quotes return skip reasons, not an unsupported-reference claim.
 Mixed feeds' team markets are excluded from prop searches and EV calculations
 so a moneyline or spread is not presented as an over/under player prop.
 Game dates use America/New_York; a following-day UTC timestamp is not evidence

@@ -1,6 +1,6 @@
 import { createSnapshotReader, createResultCache, selectOddsRows, stableKey } from './assistant-cache.mjs';
 import { datasetAccess, oddsDataset, marketCode, normalizeOddsFeed, HISTORY_SPORTS } from './assistant-datasets.mjs';
-import { searchPositiveEV, feedClock, feedTimestamp, MAX_QUOTE_AGE_MINUTES, bettingBookCode } from './assistant-odds.mjs';
+import { searchPositiveEV, feedClock, feedTimestamp, MAX_QUOTE_AGE_MINUTES, bettingBookCode, referenceBookCode } from './assistant-odds.mjs';
 import { searchRecommendations, rankDevigResults } from './assistant-reports.mjs';
 import { movementOptions, biggestMoves } from './assistant-movement.mjs';
 
@@ -26,7 +26,8 @@ export function createAssistantDataService({ getEV, getSnapshotMetadata, movemen
       return biggestMoves(movement, data, options, now());
     },
     async positiveEV(args, { tier, signal } = {}) {
-      args = { ...args, prop: marketCode(args.prop, args.sport), betting_book: bettingBookCode(args.betting_book) };
+      args = { ...args, prop: marketCode(args.prop, args.sport), reference_book: referenceBookCode(args.reference_book),
+        betting_book: bettingBookCode(args.betting_book) };
       const feed = await readOdds({ ...args, tier, signal }), at = now();
       const key = stableKey(['ev-v1', tier, feed.snapshot, args]);
       let report = results.get(key);

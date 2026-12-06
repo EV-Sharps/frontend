@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
-import { effectivePrice, fairProbability, feedClock, feedTimestamp, searchPositiveEV, bettingBookCode } from './assistant-odds.mjs';
+import { effectivePrice, fairProbability, feedClock, feedTimestamp, searchPositiveEV, bettingBookCode,
+  referenceBookCode, REFERENCE_BOOK_LABELS } from './assistant-odds.mjs';
 import { createAssistantTools } from './assistant-tools.mjs';
 
 const now = Date.parse('2026-12-06T00:54:00Z');
@@ -11,7 +12,83 @@ const options = { sport: 'nhl', prop: 'atgs', reference_book: 'circa', betting_b
 const row = { player: 'Test Player', team: 'away', game: 'away @ home', dt: '2026-12-05',
   prop: 'atgs', handicap: '0.5', under: false, bookOdds: { circa: '+200/-250', fd: '+250', dk: '+230', pn: '+1000/-1500' } };
 const makeFeed = (rows = [row]) => ({ data: structuredClone(rows), times: { 'away @ home': '2026-12-05T22:10:00-05:00' },
-  updated: Object.fromEntries(['circa', 'fd', 'dk', 'pn', 'kal', 'nv', 'px'].map(book => [book, '2026-12-06T00:53:00Z'])) });
+  updated: Object.fromEntries(['circa', 'fd', 'dk', 'pn', 'kal', 'nv', 'poly', 'px'].map(book => [book, '2026-12-06T00:53:00Z'])) });
+
+test('prediction-market references use raw two-sided quotes for every devig method and exclude self-comparisons', () => {
+  for (const reference_book of ['nv', 'kal', 'poly', 'px']) {
+    assert.equal(referenceBookCode(REFERENCE_BOOK_LABELS[reference_book]), reference_book);
+    for (const method of ['worst', 'probit', 'power', 'mult', 'add']) for (const under of [false, true]) {
+      const quote = under ? '-120/100' : '200/-250';
+      const feed = makeFeed([{ ...row, under, bookOdds: { [reference_book]: quote, fd: '250/130' } }]);
+      const args = { ...options, reference_book, method, side: under ? 'under' : 'over' };
+      const report = searchPositiveEV(feed, args, now), result = report.rows[0];
+      const p = fairProbability(quote, under, method);
+      assert.ok(result, `${reference_book} ${method} ${args.side}`);
+      assert.equal(result.fair_probability_percent, Math.round(p * 10000) / 100);
+      assert.equal(result.ev_percent, Math.round((p * (under ? 2.3 : 3.5) - 1) * 10000) / 100);
+      assert.equal(result.reference_prices_over_under, quote);
+      assert.equal(result.reference_book, reference_book);
+      assert.equal(result.reference_age_minutes, 1);
+      assert.equal(result.betting_book, 'fd');
+      assert.equal(feed.data[0].bookOdds[reference_book], quote);
+      assert.equal(searchPositiveEV(feed, { ...args, betting_book: reference_book }, now).total_matches, 0);
+    }
+  }
+  assert.throws(() => referenceBookCode('best'), /Unsupported reference/);
+  assert.throws(() => referenceBookCode('typo'), /Unsupported reference/);
+});
+
+test('prediction references still require fresh paired prices; Polymarket is also a supported betting offer', () => {
+  for (const reference_book of ['nv', 'kal', 'poly', 'px']) {
+    const feed = makeFeed([{ ...row, bookOdds: { [reference_book]: '200', fd: '250' } }]);
+    const args = { ...options, reference_book };
+    assert.equal(searchPositiveEV(feed, args, now).skipped.missing_or_invalid_two_sided_reference, 1);
+    feed.data[0].bookOdds[reference_book] = '200/-250';
+    feed.updated[reference_book] = '2026-12-06T00:30:00Z';
+    assert.equal(searchPositiveEV(feed, args, now).skipped.stale_or_undated_reference, 1);
+    delete feed.updated[reference_book];
+    assert.equal(searchPositiveEV(feed, args, now).skipped.stale_or_undated_reference, 1);
+  }
+  const feed = makeFeed([{ ...row, bookOdds: { circa: '200/-250', poly: '250/-300' } }]);
+  for (const betting_book of ['best', 'poly', 'polymarket']) {
+    const result = searchPositiveEV(feed, { ...options, betting_book }, now).rows[0];
+    assert.equal(result.betting_book, 'poly');
+    assert.equal(result.raw_odds, 250);
+    assert.equal(result.odds, 250);
+    assert.equal(result.fee_adjusted, false);
+  }
+});
+
+test('MCP exposes all references, normalizes names and labels the correct source in both execution paths', async () => {
+  const feed = makeFeed([{ ...row, bookOdds: { ...Object.fromEntries(Object.keys(REFERENCE_BOOK_LABELS).map(book => [book, '200/-250'])), fd: '250' } }]);
+  for (const shared of [false, true]) {
+    const requested = [];
+    const tools = await createAssistantTools({ tier: 'sharp', site: 'http://localhost:3000', now: () => now,
+      readOdds: async () => feed,
+      ...(shared ? { queryPositiveEV: async args => {
+        requested.push(args);
+        return { ...searchPositiveEV(feed, args, now), source_updates: { [args.reference_book]: feed.updated[args.reference_book] } };
+      } } : {}) });
+    try {
+      const definition = tools.definitions.find(tool => tool.name === 'search_positive_ev');
+      for (const [code, label] of Object.entries(REFERENCE_BOOK_LABELS)) {
+        assert.ok(definition.parameters.properties.reference_book.enum.includes(code));
+        for (const name of new Set([code, label.toLowerCase()])) {
+          const result = await tools.call('search_positive_ev', { sport: 'nhl', prop: 'atgs', reference_book: name });
+          assert.equal(result.rows[0].reference_book, code);
+          assert.equal(result.filters.reference_book, code);
+          assert.equal(new URL(result.source.url).searchParams.get('devig'), code);
+          assert.equal(result.source.label, `NHL ATGS vs ${label}`);
+          assert.equal(result.source.updated[code], feed.updated[code]);
+          if (shared) assert.equal(requested.at(-1).reference_book, code);
+        }
+      }
+      const discovery = await tools.call('get_available_markets', { sport: 'nhl' });
+      assert.deepEqual(discovery.reference_books, REFERENCE_BOOK_LABELS);
+      assert.equal((await tools.call('search_positive_ev', { sport: 'nhl', prop: 'atgs', reference_book: 'typo' })).isError, true);
+    } finally { await tools.close(); }
+  }
+});
 
 test('all devig methods match the odds pages for both sides', async () => {
   const source = await readFile(new URL('../shared.js', import.meta.url), 'utf8');

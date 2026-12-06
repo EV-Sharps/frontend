@@ -6,17 +6,31 @@ const eastern = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeri
 const partsAt = value => Object.fromEntries(eastern.formatToParts(new Date(value)).map(part => [part.type, part.value]));
 export const MAX_QUOTE_AGE_MINUTES = 10;
 const bettingBooks = new Set(['circa', 'pn', 'fd', 'dk', 'b365', 'espn', 'mgm', 'bol', 'fn', 'hr',
-  'hr_az', 'hr_oh', 'bv', 'cz', 'fl', 'br', 'kambi', 're', 'kal', 'nv', 'px']);
+  'hr_az', 'hr_oh', 'bv', 'cz', 'fl', 'br', 'kambi', 're', 'kal', 'nv', 'poly', 'px']);
 const bookAliases = Object.freeze({ draftkings: 'dk', fanduel: 'fd', bet365: 'b365', pinnacle: 'pn',
   betmgm: 'mgm', betonline: 'bol', fanatics: 'fn', hardrock: 'hr', bovada: 'bv', caesars: 'cz',
-  fliff: 'fl', betrivers: 'br', rebet: 're', kalshi: 'kal', novig: 'nv', prophetx: 'px',
+  fliff: 'fl', betrivers: 'br', rebet: 're', kalshi: 'kal', novig: 'nv', polymarket: 'poly', prophetx: 'px',
   espnbet: 'espn', thescore: 'espn', thescorebet: 'espn' });
 export const BETTING_BOOK_NAMES = Object.freeze(['best', ...bettingBooks, ...Object.keys(bookAliases)]);
+export const REFERENCE_BOOK_LABELS = Object.freeze({ circa: 'Circa', pn: 'Pinnacle',
+  nv: 'Novig', kal: 'Kalshi', poly: 'Polymarket', px: 'ProphetX' });
+export const REFERENCE_BOOK_NAMES = Object.freeze([...Object.keys(REFERENCE_BOOK_LABELS),
+  ...Object.keys(bookAliases).filter(name => Object.hasOwn(REFERENCE_BOOK_LABELS, bookAliases[name]))]);
+
+function bookCode(value) {
+  const name = String(value).trim().toLowerCase();
+  return Object.hasOwn(bookAliases, name.replace(/[\s_-]+/g, ''))
+    ? bookAliases[name.replace(/[\s_-]+/g, '')] : name;
+}
+
+export function referenceBookCode(value) {
+  const code = bookCode(value);
+  if (!Object.hasOwn(REFERENCE_BOOK_LABELS, code)) throw new Error('Unsupported reference book; use circa, pn, nv, kal, poly or px.');
+  return code;
+}
 
 export function bettingBookCode(value = 'best') {
-  const name = String(value).trim().toLowerCase();
-  const code = Object.hasOwn(bookAliases, name.replace(/[\s_-]+/g, ''))
-    ? bookAliases[name.replace(/[\s_-]+/g, '')] : name;
+  const code = bookCode(value);
   if (code !== 'best' && !bettingBooks.has(code)) throw new Error('Unsupported betting book; use a supported sportsbook code such as dk for DraftKings.');
   return code;
 }
@@ -124,7 +138,7 @@ export function quoteTiming(feed, book, now) {
 
 export function searchPositiveEV(feed, args, now = Date.now()) {
   if (!Array.isArray(feed?.data)) throw new Error('Invalid odds feed');
-  args = { ...args, betting_book: bettingBookCode(args.betting_book) };
+  args = { ...args, reference_book: referenceBookCode(args.reference_book), betting_book: bettingBookCode(args.betting_book) };
   const rows = [], skipped = {};
   const skip = reason => { skipped[reason] = (skipped[reason] || 0) + 1; };
   const reference = quoteTiming(feed, args.reference_book, now);

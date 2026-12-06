@@ -69,7 +69,7 @@ def check(browser, base, width, local=True):
     expect(page.locator('#assistant-allowance')).to_have_text('20 questions per day')
     assert page.evaluate("PAGE_SECTIONS.flatMap(section => section.pages).find(page => page.value === 'assistant').tier") == ('free' if local else 'sharp')
     assert page.evaluate("getComputedStyle(document.documentElement).overflowY === 'auto'")
-    expect(page.locator('#assistant-preset-total')).to_have_text('145 shortcuts')
+    expect(page.locator('#assistant-preset-total')).to_have_text('265 shortcuts')
     expect(page.locator('[data-question]')).to_have_count(8)
     method_select = page.locator('#assistant-preset-method')
     expect(method_select).to_have_value('worst')
@@ -79,18 +79,18 @@ def check(browser, base, width, local=True):
     page.screenshot(path=str(Path(tempfile.gettempdir()) / f'evsharps-assistant-initial-{width}.png'), full_page=True)
 
     page.locator('#assistant-preset-sport').select_option('nfl')
-    expect(page.locator('[data-question]')).to_have_count(26)
+    expect(page.locator('[data-question]')).to_have_count(50)
     expect(method_select).to_be_visible()
     expect(page.locator('[data-preset-id="nfl-attd-pn"]')).to_be_visible()
     assert 'Only over 0.5 touchdowns' in page.locator('[data-preset-id="nfl-attd-pn"]').get_attribute('data-question')
     page.locator('#assistant-preset-sport').select_option('all')
     page.locator('[data-topic="all"]').click()
-    expect(page.locator('[data-question]')).to_have_count(145)
+    expect(page.locator('[data-question]')).to_have_count(265)
     history_question = page.locator('[data-preset-id="nhl-results-profit"]').get_attribute('data-question')
     recommendation_question = page.locator('[data-preset-id="recommendations-all"]').get_attribute('data-question')
     for value, label in [('worst', 'Worst'), ('probit', 'Probit'), ('mult', 'Multiplicative'), ('add', 'Additive'), ('power', 'Power')]:
         method_select.select_option(value)
-        for preset_id in ['nhl-atgs-circa', 'nhl-sog-pn', 'nba-pts-circa', 'nfl-attd-pn', 'mlb-k-pn', 'wnba-pts-pn', 'ncaaf-rush_yd-pn', 'ncaab-pts-pn', 'soccer-shots-pn', 'cup-sot-pn']:
+        for preset_id in ['nhl-atgs-circa', 'nhl-sog-pn', 'nba-pts-circa', 'nfl-attd-pn', 'mlb-k-pn', 'wnba-pts-pn', 'ncaaf-rush_yd-pn', 'ncaab-pts-pn', 'soccer-shots-pn', 'cup-sot-pn', 'nba-pts-nv', 'nhl-atgs-kal', 'nfl-attd-poly', 'nhl-sog-px']:
             button = page.locator(f'[data-preset-id="{preset_id}"]')
             assert f'and the {label.lower()} devig method' in button.get_attribute('data-question')
             expect(button.locator('span')).to_contain_text(label)
@@ -99,9 +99,13 @@ def check(browser, base, width, local=True):
         assert page.locator('[data-question]').evaluate_all("buttons => buttons.every(b => !b.dataset.question.includes('{devig_method}'))")
     selected_method, selected_label = {1280: ('power', 'Power'), 390: ('mult', 'Multiplicative'), 320: ('add', 'Additive')}[width] if local else ('probit', 'Probit')
     method_select.select_option(selected_method)
-    assert page.evaluate("new Set(ASSISTANT_PRESETS.map(p => p.id)).size === 145 && ASSISTANT_PRESETS.every(p => p.question.length < 2500)")
+    assert page.evaluate("new Set(ASSISTANT_PRESETS.map(p => p.id)).size === 265 && ASSISTANT_PRESETS.every(p => p.question.length < 2500)")
     page.locator('#assistant-preset-sport').select_option('nhl')
-    expect(page.locator('[data-question]')).to_have_count(22)
+    expect(page.locator('[data-question]')).to_have_count(38)
+    for code, label in [('nv', 'Novig'), ('kal', 'Kalshi'), ('poly', 'Polymarket'), ('px', 'ProphetX')]:
+        page.locator('#assistant-preset-search').fill(label)
+        expect(page.locator('[data-question]')).to_have_count(4)
+        assert f'versus {label}' in page.locator(f'[data-preset-id="nhl-atgs-{code}"]').get_attribute('data-question')
     page.locator('#assistant-preset-search').fill('Pinnacle')
     expect(page.locator('[data-question]')).to_have_count(4)
     page.locator('#assistant-preset-sport').select_option('nfl')
@@ -109,7 +113,7 @@ def check(browser, base, width, local=True):
     page.locator('#assistant-preset-sport').select_option('ufc')
     expect(page.locator('#assistant-preset-empty')).to_be_visible()
     page.locator('#assistant-preset-reset').click()
-    expect(page.locator('[data-question]')).to_have_count(145)
+    expect(page.locator('[data-question]')).to_have_count(265)
     page.locator('[data-topic="movement"]').click()
     expect(page.locator('[data-question]')).to_have_count(38)
     expect(method_select).to_be_hidden()
@@ -236,7 +240,7 @@ def check(browser, base, width, local=True):
         assert len(requests) == before
     assert not errors, errors
     page.close()
-    print(f'PASS {width}px ({"local" if local else "production"}): 145 presets, expanded sports, movement shortcuts, five devig options, {selected_label} submitted, filtering, keyboard, formatting, retry, auth and no overflow.', flush=True)
+    print(f'PASS {width}px ({"local" if local else "production"}): 265 presets, prediction references, expanded sports, movement shortcuts, five devig options, {selected_label} submitted, filtering, keyboard, formatting, retry, auth and no overflow.', flush=True)
 
 
 def check_signed_out_local(browser, base):

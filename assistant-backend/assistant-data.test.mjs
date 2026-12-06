@@ -196,6 +196,27 @@ test('book aliases and feed codes share the same cached EV result without changi
   await assert.rejects(() => data.positiveEV({ ...options, betting_book:'typo' }, {tier:'sharp'}), /Unsupported betting book/);
 });
 
+test('prediction reference names share cached results with codes and keep separate reference timestamps', async () => {
+  const source = store(), snapshot = feed();
+  const references = { nv: 'novig', kal: 'kalshi', poly: 'polymarket', px: 'prophetx' };
+  for (const code of Object.keys(references)) {
+    snapshot.data[0].bookOdds[code] = '200/-250';
+    snapshot.updated[code] = iso(NOW - 60000);
+  }
+  source.publish('atgs', snapshot);
+  const data = createAssistantDataService({ ...source, now: () => NOW });
+  for (const [code, alias] of Object.entries(references)) {
+    const named = await data.positiveEV({ ...options, reference_book: alias }, { tier: 'sharp' });
+    const canonical = await data.positiveEV({ ...options, reference_book: code }, { tier: 'sharp' });
+    assert.deepEqual(named, canonical);
+    assert.equal(named.filters.reference_book, code);
+    assert.equal(named.rows[0].reference_book, code);
+    assert.equal(named.source_updates[code], snapshot.updated[code]);
+  }
+  assert.equal(data.stats().ev_calculations, 4);
+  assert.equal(data.stats().snapshots.decodes, 1);
+});
+
 test('snapshot indexes normalize numeric lines and decoded LRU stays within its budget', async () => {
   const source = store(); source.publish('atgs', feed()); source.publish('nhl', feed());
   const reader = createSnapshotReader({ ...source, maxEntries: 1, maxBytes: 20000 });

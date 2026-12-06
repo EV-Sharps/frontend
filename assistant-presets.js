@@ -10,6 +10,8 @@
   ];
   const sportName = sport => sports.find(([id]) => id === sport)?.[1] || sport.toUpperCase();
   const scoring = { atgs: 'goals', attd: 'touchdowns', hr: 'home runs' };
+  const references = [['circa', 'Circa'], ['pn', 'Pinnacle'], ['nv', 'Novig'],
+    ['kal', 'Kalshi'], ['poly', 'Polymarket'], ['px', 'ProphetX']];
 
   for (const [sport, markets] of [
     ['nhl', [['atgs', 'ATGS', 'anytime goalscorer'], ['sog', 'SOG', 'shots on goal'], ['ast', 'assists', 'assists'], ['pts', 'points', 'points']]],
@@ -21,8 +23,8 @@
     ['ncaab', [['pts', 'points', 'points'], ['reb', 'rebounds', 'rebounds'], ['ast', 'assists', 'assists']]],
     ['soccer', [['atgs', 'goalscorers', 'anytime goalscorer'], ['shots', 'shots', 'player shots'], ['sot', 'shots on target', 'shots on target']]],
     ['cup', [['atgs', 'goalscorers', 'anytime goalscorer'], ['shots', 'shots', 'player shots'], ['sot', 'shots on target', 'shots on target']]],
-  ]) for (const [market, label, name] of markets) for (const [book, reference] of [['circa', 'Circa'], ['pn', 'Pinnacle']]) {
-    const popular = sport === 'nhl' && (market === 'atgs' || market === 'sog' && book === 'pn')
+  ]) for (const [market, label, name] of markets) for (const [book, reference] of references) {
+    const popular = sport === 'nhl' && (market === 'atgs' && ['circa', 'pn'].includes(book) || market === 'sog' && book === 'pn')
       || sport === 'nba' && market === 'pts' && book === 'pn' || sport === 'nfl' && market === 'attd' && book === 'pn';
     add(`${sport}-${market}-${book}`, 'ev', sport, `${sportName(sport)} ${label} vs ${reference}`,
       `Top 5 +EV plays · ${scoring[market] ? `Over 0.5 ${scoring[market]}` : 'Either side'}`,

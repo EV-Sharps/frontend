@@ -4206,7 +4206,7 @@ function loadWeights() {
 	}
 
 	METHOD = METHOD || CURR_USER.metadata[`${PAGE}-method`] || "";
-	// loadHeatmapData() needs TABLE to already have real rows (it reads off TABLE.getData()
+	// loadHeatmapData() needs TABLE to already have real rows (it reads row components
 	// to know which props to fetch) - this fires on the table's dataLoaded event, so it's
 	// the reliable time to call it. Keep it outside the METHOD check below, which only
 	// gates syncing the method-select UI - METHOD defaults to "" (Worst-Case), and skipping
@@ -5825,50 +5825,104 @@ function hideUsername() {
 // Heatmap files are split per-prop server-side (results.py) - a page only ever colors
 // rows for whichever prop(s) are actually loaded into TABLE, so fetch just those slices
 // instead of the whole sport/method file (which covers every prop, book and dev combo).
+const heatmapLoadState = { retry: null, pending: null, generation: 0, context: '', waitingForRows: false };
+window.addEventListener('odds-rendered', () => {
+	// A mobile feed can arrive after the startup retry budget has elapsed.
+	if (heatmapLoadState.waitingForRows) loadHeatmapData();
+});
+
+async function refreshHeatmapRows(table, current) {
+	const rows = table.getRows();
+	let started = performance.now();
+	for (let index = 0; index < rows.length; index++) {
+		if (!current()) return;
+		rows[index].reformat();
+		// Reformat also invalidates previously visited virtual rows. Keep that
+		// behavior, but let touch/paint events run between small batches.
+		if (performance.now() - started >= 8 || (index + 1) % 100 === 0) {
+			await new Promise(resolve => setTimeout(resolve, 0));
+			started = performance.now();
+		}
+	}
+	if (!current()) return;
+	const sorters = table.getSorters();
+	if (sorters.some(sort => sort.field === 'roiRecord')) {
+		table.setSort(sorters.map(({ field, dir }) => ({ column: field, dir })));
+	}
+}
+
 async function loadHeatmapData(_retriesLeft = 10) {
 	if (["outliers", "analysis"].includes(PAGE)) return;
 	if (typeof pako === 'undefined') return;
+	clearTimeout(heatmapLoadState.retry);
+	heatmapLoadState.retry = null;
+	const sport = SPORT, method = METHOD || 'worst';
+	const context = `${sport}:${method}`;
+	if (heatmapLoadState.context !== context) {
+		heatmapLoadState.pending?.controller.abort();
+		heatmapLoadState.pending = null;
+		heatmapLoadState.generation++;
+		heatmapLoadState.context = context;
+		HEATMAP = {};
+	}
 
 	let props = [];
+	const table = TABLE;
 	try {
-		if (typeof TABLE !== 'undefined' && TABLE && typeof TABLE.getData === 'function') {
-			props = [...new Set(TABLE.getData().map(r => r.prop).filter(Boolean))];
+		if (table?.getRows) {
+			// Tabulator.getData() deep-clones the entire feed, including game logs.
+			// Row components expose the existing data without that allocation.
+			const data = CURRENT_VIEW === 'mobile' && Array.isArray(RES?.data)
+				? RES.data : table.getRows('active').map(row => row.getData());
+			props = [...new Set(data.map(row => row.prop).filter(Boolean))].sort();
 		}
 	} catch (e) { props = []; }
 	if (!props.length) {
-		// Reading TABLE.getData() for props only works once the table has real rows, but
-		// this gets called (via renderFilters()) before the page's initial data fetch has
-		// resolved - TABLE may not even exist yet. Retry instead of silently giving up, so
-		// ROI coloring doesn't depend on some other code path calling this again later.
-		if (_retriesLeft > 0) setTimeout(() => loadHeatmapData(_retriesLeft - 1), 300);
+		// Page initialization and saved preferences can both arrive before the feed.
+		// Share one retry chain instead of starting a download batch for each caller.
+		heatmapLoadState.waitingForRows = true;
+		if (_retriesLeft > 0) heatmapLoadState.retry = setTimeout(() => loadHeatmapData(_retriesLeft - 1), 300);
 		return;
 	}
-
-	if (!HEATMAP) HEATMAP = {};
-	if (!HEATMAP.xy) HEATMAP.xy = {};
-
-	await Promise.all(props.map(async prop => {
-		try {
-			const response = await fetch(`/heatmaps/${SPORT}_${METHOD || "worst"}_${prop}.json.gz`);
-			if (!response.ok) return;
-			const buffer = await response.arrayBuffer();
-			const decompressed = pako.ungzip(new Uint8Array(buffer), { to: 'string' });
-			const heatmapData = JSON.parse(decompressed);
-			HEATMAP.xy[prop] = heatmapData.xy;
-			HEATMAP.grid = HEATMAP.grid || heatmapData.grid;
-		} catch (e) {
-			console.warn(`Failed to load heatmap data for prop ${prop}:`, e);
-		}
-	}));
-	// Rows can render before the heatmap requests finish. Re-run their formatters
-	// now that the record and ROI data is available, including compact ROI bars.
-	if (typeof TABLE !== 'undefined' && TABLE && typeof TABLE.getRows === 'function') {
-		TABLE.getRows().forEach(row => row.reformat());
-		const sorters = TABLE.getSorters();
-		if (sorters.some(sort => sort.field === 'roiRecord')) {
-			TABLE.setSort(sorters.map(({ field, dir }) => ({ column: field, dir })));
-		}
+	heatmapLoadState.waitingForRows = false;
+	const key = `${context}:${props.join(',')}`;
+	if (heatmapLoadState.pending?.key === key && heatmapLoadState.pending.table === table) {
+		return heatmapLoadState.pending.promise;
 	}
+	heatmapLoadState.pending?.controller.abort();
+	const generation = ++heatmapLoadState.generation;
+	const controller = new AbortController();
+	const current = () => generation === heatmapLoadState.generation && table === TABLE && sport === SPORT && method === (METHOD || 'worst');
+	const pending = { key, table, controller };
+	pending.promise = (async () => {
+		const slices = await Promise.all(props.map(async prop => {
+			try {
+				const response = await fetch(`/heatmaps/${sport}_${method}_${prop}.json.gz`, { signal: controller.signal });
+				if (!response.ok) return null;
+				const buffer = await response.arrayBuffer();
+				if (!current()) return null;
+				const data = JSON.parse(pako.ungzip(new Uint8Array(buffer), { to: 'string' }));
+				return { prop, data };
+			} catch (e) {
+				if (e.name !== 'AbortError') console.warn(`Failed to load heatmap data for prop ${prop}:`, e);
+				return null;
+			}
+		}));
+		if (!current() || !slices.some(Boolean)) return;
+		const xy = { ...HEATMAP?.xy };
+		let grid = HEATMAP?.grid;
+		for (const slice of slices) {
+			if (!slice) continue;
+			xy[slice.prop] = slice.data.xy;
+			grid ||= slice.data.grid;
+		}
+		HEATMAP = { xy, grid };
+		await refreshHeatmapRows(table, current);
+	})().finally(() => {
+		if (heatmapLoadState.pending === pending) heatmapLoadState.pending = null;
+	});
+	heatmapLoadState.pending = pending;
+	return pending.promise;
 }
 
 function recordROISorter(a, b, aRow, bRow, column, dir) {

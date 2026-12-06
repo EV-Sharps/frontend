@@ -1735,7 +1735,7 @@ const evOddsFormatter = function(cell, params = {}) {
 			const value = raw ? oddsDisplay(signed) : '-';
 			const color = !raw || raw === '-' ? ' stacked-odds-missing' : highlighted && idx === side ? ' odds-positive' : '';
 			const amount = inlineLiquidity && raw ? numFrom(liq?.[side]) : null;
-			const liquidity = amount === null ? '' : ` <span class="stacked-odds-liquidity">($${amount.toLocaleString('en-US')})</span>`;
+			const liquidity = amount === null ? '' : ` <span class="stacked-odds-liquidity">($${amount.toLocaleString('en-US', { maximumFractionDigits: 0 })})</span>`;
 			const sideLabel = liveNflMainMarket(data)?.sideMarket ? (side ? 'Home' : 'Away') : (side ? 'Under' : 'Over');
 			return `<span class="stacked-odds-line${color}" title="${sideLabel}" aria-label="${sideLabel} ${value}">${value}${liquidity}</span>`;
 		};
@@ -1745,7 +1745,7 @@ const evOddsFormatter = function(cell, params = {}) {
 
 	// Compact rows and other tables keep the hover/tap liquidity tip.
 	if (!inlineLiquidity && Array.isArray(liq) && liq.length >= 2) {
-		const fmtLiq = n => numFrom(n)?.toLocaleString('en-US') ?? n;
+		const fmtLiq = n => numFrom(n)?.toLocaleString('en-US', { maximumFractionDigits: 0 }) ?? n;
 		res = `<span class="liq-host" onclick="if(typeof MOBILE!=='undefined'&&MOBILE){event.stopPropagation();this.classList.toggle('liq-open');}"><span class="liq-odds">${res}</span><span class="liq-tip">$${fmtLiq(liq[0])}/$${fmtLiq(liq[1])}</span></span>`;
 	}
 

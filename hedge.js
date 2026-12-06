@@ -5,7 +5,7 @@
   const $ = id => document.getElementById(id);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
   const finite = value => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value));
-  const money = value => finite(value) ? Number(value).toLocaleString('en-US', { style: 'currency', currency: 'USD' }) : 'Unknown';
+  const money = (value, places = 2) => finite(value) ? Number(value).toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: places, maximumFractionDigits: places }) : 'Unknown';
   const odds = value => finite(value) ? `${Number(value) > 0 ? '+' : ''}${Number(value).toLocaleString('en-US')}` : '\u2014';
   const title = value => String(value ?? '').replace(/\b\w/g, char => char.toUpperCase());
   const marketNames = { all: 'All markets', nba_all: 'NBA all markets', nba: 'NBA player props', nba_main: 'NBA game / period lines', fb: 'NBA first basket', hr: 'MLB home runs', atgs: 'NHL goalscorers', attd: 'NFL touchdowns' };
@@ -96,7 +96,7 @@
       <td class="bonus-cell" data-label="Bonus bet"><strong class="selection-quote"><span class="side-label">${esc(bonusSide)}</span><span>${esc(odds(play.bonus_odds))}</span></strong><small>${esc(money(play.bonus_amount))} bonus</small><small>Updated ${esc(time(play.bonus_updated_at))}</small>${marketLink(play.bonus_link, 'Open market')}</td>
       <td class="hedge-cell" data-label="Cash hedge"><div class="hedge-book">${logo(play.hedge_book)}${esc(bookName(play.hedge_book))}</div><strong class="selection-quote"><span class="side-label">${esc(hedgeSide)}</span><span>${esc(odds(play.hedge_odds))}</span></strong><small>Updated ${esc(time(play.hedge_updated_at))}</small>${marketLink(play.hedge_link, 'Open market')}</td>
       <td class="cash-cell" data-label="Cash needed"><strong>${esc(money(play.hedge_cash))}</strong><small>Order: ${esc(money(play.hedge_order_stake))}${esc(contracts)}<br>Fee: ${esc(money(play.hedge_fee))}</small>${play.fee_note ? `<small class="fee-note">${esc(play.fee_note)}</small>` : ''}</td>
-      <td class="liquidity-cell" data-label="Hedge capacity"><span class="liquidity-badge ${verified ? '' : 'unknown'}">${verified ? 'Quoted amount fits' : 'Limit unverified'}</span><small>${verified ? `${esc(money(play.hedge_liquidity))} quoted stake available` : 'Confirm the accepted stake'}</small>${maxBonus}${play.liquidity_note ? `<small>${esc(play.liquidity_note)}</small>` : ''}</td>
+      <td class="liquidity-cell" data-label="Hedge capacity"><span class="liquidity-badge ${verified ? '' : 'unknown'}">${verified ? 'Quoted amount fits' : 'Limit unverified'}</span><small>${verified ? `${esc(money(play.hedge_liquidity, 0))} quoted stake available` : 'Confirm the accepted stake'}</small>${maxBonus}${play.liquidity_note ? `<small>${esc(play.liquidity_note)}</small>` : ''}</td>
     </tr>`;
   }
   function render(data) {

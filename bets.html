@@ -169,7 +169,7 @@
 			const bookKey = field === "circa" ? "circa" : field.split(".").pop();
 			const liq = cell.getRow().getData().evData?.liquidity?.[bookKey];
 			if (!Array.isArray(liq) || liq.length < 2) return val;
-			const fmtLiq = n => numFrom(n)?.toLocaleString('en-US') ?? n;
+			const fmtLiq = n => numFrom(n)?.toLocaleString('en-US', { maximumFractionDigits: 0 }) ?? n;
 			return `<span class="liq-host" onclick="if(typeof MOBILE!=='undefined'&&MOBILE){event.stopPropagation();this.classList.toggle('liq-open');}"><span class="liq-odds">${val}</span><span class="liq-tip">$${fmtLiq(liq[0])}/$${fmtLiq(liq[1])}</span></span>`;
 		}
 

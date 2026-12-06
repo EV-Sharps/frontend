@@ -68,6 +68,85 @@ test('available Kalshi books complement the opposite bids with exact $1 payouts'
   assert.match(depth.renderResult({...result, truncated: true}, 'resting'), /top 100 price levels/);
 });
 
+function extremeFixture() {
+  const f = fixture();
+  f.entry.sides[0].orders = [order('0.5', '2000'), order('0.01', '300000')];
+  f.entry.sides[1].orders = [order('0.99', '1000000'), order('0.8', '10000')];
+  return f;
+}
+
+function chartRows(markup, side) {
+  const panel = markup.split(`data-book-side="${side}"`)[1].split('</section>')[0];
+  return [...panel.matchAll(/<li class="nv-depth-chart-row".*?<\/li>/gs)].map(match => ({
+    odds: Number(match[0].match(/class="nv-depth-chart-odds">([+-]\d+)/)[1]),
+    width: Number(match[0].match(/--depth-width:([\d.]+)%/)[1]),
+    capped: match[0].includes('nv-depth-capped'),
+    html: match[0]
+  }));
+}
+
+test('1% and 99% walls keep their dollars without flattening the shared available scale', () => {
+  const result = inspect(extremeFixture()), before = structuredClone(result);
+  const markup = depth.renderResult(result);
+  assert.match(markup, /Bars scaled to <strong>\$2,000<\/strong>/);
+  const yes = chartRows(markup, 'over'), no = chartRows(markup, 'under');
+  assert.deepEqual(yes.map(({odds, width, capped}) => ({odds, width, capped})), [
+    {odds: 9900, width: 100, capped: true}, {odds: 400, width: 100, capped: false}
+  ]);
+  assert.deepEqual(no.map(({odds, width, capped}) => ({odds, width, capped})), [
+    {odds: 100, width: 50, capped: false}, {odds: -9900, width: 100, capped: true}
+  ]);
+  assert.match(yes[0].html, /\$10,000 available, bar capped/);
+  assert.match(no[1].html, /title="\$297,000 \(bar capped\)"/);
+  assert.match(markup, /<strong>\$12,000<\/strong>/);
+  assert.match(markup, /<strong>\$298,000<\/strong>/);
+  assert.deepEqual(result, before, 'display scaling must not change quotes, amounts, totals or comparisons');
+});
+
+test('more extreme prices are capped too, while 2% and 98% prices still set the scale', () => {
+  for (const p of ['0.001', '0.999']) {
+    const f = fixture();
+    f.entry.sides[0].orders = [order('0.5', '2000'), order(p, '100000000')];
+    f.entry.sides[1].orders = [order('0.02', '2000'), order('0.98', '100000')];
+    const html = depth.renderResult(inspect(f));
+    assert.match(html, /Bars scaled to <strong>\$2,000<\/strong>/);
+    assert.equal(chartRows(html, 'under').filter(row => row.capped).length, 1);
+    assert.deepEqual(chartRows(html, 'over').map(row => row.width), [100, 98]);
+  }
+});
+
+test('all-extreme books fall back to the full dollar scale without hiding orders', () => {
+  const f = fixture();
+  f.entry.sides[0].orders = [order('0.01', '100000')];
+  f.entry.sides[1].orders = [order('0.99', '100000')];
+  const html = depth.renderResult(inspect(f));
+  assert.doesNotMatch(html, /nv-depth-capped|nv-depth-scale-note|NaN|Infinity/);
+  assert.equal(chartRows(html, 'under')[0].width, 100);
+  assert.ok(Math.abs(chartRows(html, 'over')[0].width - 100 / 99) < .001);
+});
+
+test('small extreme-price orders retain proportional bars without an unnecessary scale notice', () => {
+  const f = fixture();
+  f.entry.sides[0].orders = [order('0.5', '4000'), order('0.01', '1000')];
+  f.entry.sides[1].orders = [];
+  const html = depth.renderResult(inspect(f));
+  assert.doesNotMatch(html, /nv-depth-capped|nv-depth-scale-note/);
+  assert.deepEqual(chartRows(html, 'under').map(row => row.width), [100, 49.5]);
+});
+
+test('previews and resting interest cap extreme bars using their displayed taker stakes', () => {
+  const f = extremeFixture(), result = inspect(f);
+  const preview = depth.renderPreview(result, f.row);
+  assert.match(preview, /Bars scaled to <strong>\$2,000<\/strong>/);
+  assert.equal((preview.match(/nv-depth-capped/g) || []).length, 2);
+  assert.match(preview, /--preview-fill:50\.000%/);
+  assert.match(preview, /\$297k/);
+  const resting = depth.renderResult(result, 'resting');
+  assert.match(resting, /Bars scaled to <strong>\$1,000<\/strong>/);
+  assert.match(resting, /class="nv-depth-bar nv-depth-capped"[^>]*--depth-width:100\.00%/);
+  assert.match(resting, /\$297,000/);
+});
+
 test('Kalshi freshness independently expires at five minutes and never uses the Novig entry', () => {
   for (const changes of [{updated: stamp(-300001), expires_at: stamp(1)}, {expires_at: stamp(0)}, {updated: stamp(1)}, {starts_at: stamp(0)}, {schema_version: 2}]) {
     const f = fixture();

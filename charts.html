@@ -1220,7 +1220,7 @@
 			}
 			const { best, rows } = co;
 
-			const fmtLiq = n => numFrom(n)?.toLocaleString('en-US') ?? n;
+			const fmtLiq = n => numFrom(n)?.toLocaleString('en-US', { maximumFractionDigits: 0 }) ?? n;
 
 			const rowsHtml = rows.map(r => {
 				const isBest = r.book === best.book;

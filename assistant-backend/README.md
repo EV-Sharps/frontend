@@ -163,7 +163,8 @@ the website's backend with an API credential. Use a key belonging to the API
 organization receiving the credits. The implementation defaults to GPT-6 Luna.
 
 Provider failures appear in API service logs as `[Ask AI] OpenAI request failed`
-with the HTTP status, a recognized error code and request ID. Raw provider
+with the HTTP status, a recognized error code, request ID and validated provider
+rate-limit/reset headers when present. Raw provider
 messages, prompts, credentials and account IDs are not logged or returned.
 Chat errors also include `provider_code` for troubleshooting. A provider
 `rate_limit_exceeded` means the model's request/token rate limit; billing and
@@ -178,6 +179,14 @@ otherwise retries use exponential backoff with jitter. A delay over ten seconds
 returns the error rather than retrying too early. Waiting respects cancellation
 and the existing request deadline. Retries do not reserve another member
 question. Billing and unknown failures are not retried.
+When rate-limit retries stop, the service observes the provider's Retry-After
+cooldown (or one minute when no delay is provided). New and queued questions
+check that shared cooldown before reserving allowance or initializing tools.
+The response shows the actual remaining wait, includes `retry_after_seconds`
+and a Retry-After header, and does not assume every rate limit clears in a minute.
+The first admitted attempt still counts, including any partial provider work.
+This cooldown is in memory for the single-replica beta; restart the API after
+changing the provider's limits or key to clear an obsolete cooldown.
 
 ## Beta limits and deployment
 

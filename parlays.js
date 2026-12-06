@@ -170,7 +170,7 @@
     const text = String(value).replace(/[$,]/g, '').trim(), amount = text === '' ? NaN : Number(text);
     return Number.isFinite(amount) && amount >= 0 ? amount : null;
   }
-  const money = value => `$${value.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+  const money = value => `$${value.toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
   function liquidityMarkup(quote, side, book) {
     if (!predictionBooks.has(book) || !validPrice(quote?.[side])) return '';
     const amount = liquidityAmount(quote, side);

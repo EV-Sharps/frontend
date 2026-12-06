@@ -739,8 +739,9 @@ function renderAllBooks(bookOdds, bestBook, links, liquidity) {
 			const isBest = bookKey === bestBook ? 'is-best-book' : '';
 			const isDevig = devigBooks.includes(bookKey) ? 'is-devig-book' : '';
 			const liq = liquidity?.[bookKey];
+			const fmtLiq = n => numFrom(n)?.toLocaleString('en-US', { maximumFractionDigits: 0 }) ?? n;
 			const liqHtml = Array.isArray(liq) && liq.length >= 2
-				? `<span class="book-odd-liq">$${liq[0]}/$${liq[1]}</span>`
+				? `<span class="book-odd-liq">$${fmtLiq(liq[0])}/$${fmtLiq(liq[1])}</span>`
 				: '';
 			const link = typeof resolveLink === 'function' ? resolveLink(links?.[bookKey]) : null;
 			const betslipLink = link

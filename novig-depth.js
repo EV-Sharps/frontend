@@ -716,29 +716,51 @@
     return americanFromFraction({n: amount.n * payout.d, d: amount.d * payout.n});
   }
 
+  function liquidityScale(orders, other = false) {
+    const amount = order => other ? order.opposite_stake_usd : order.stake_usd;
+    // Complementing a price keeps it in the same tail, so this also works for taker stakes.
+    const regular = orders.filter(order => {
+      const p = order.money?.implied || fraction(order.probability);
+      return p && p.n * 100n > p.d && p.n * 100n < p.d * 99n;
+    });
+    const largest = (regular.length ? regular : orders).reduce((best, order) =>
+      !best || amount(order) > amount(best) ? order : best, null);
+    const maximum = largest ? amount(largest) : 0;
+    return {
+      width: order => maximum ? Math.min(100, amount(order) / maximum * 100) : 0,
+      capped: order => amount(order) > maximum,
+      clipped: orders.some(order => amount(order) > maximum),
+      label: wholeStake(largest ? [largest] : [], other)
+    };
+  }
+
+  function scaleNote(scale) {
+    return scale.clipped ? `<p class="nv-depth-scale-note">Bars scaled to <strong>${escape(scale.label)}</strong>. Striped bars exceed the scale; 1% / 99% extremes do not set it.</p>` : '';
+  }
+
   function renderAvailable(result) {
     const books = result.availableBooks;
-    const maximum = Math.max(0, ...books.flatMap(book => book.orders.map(order => order.stake_usd)));
+    const scale = liquidityScale(books.flatMap(book => book.orders));
     const panels = books.map(({side, orders, quote, truncated}) => {
       const label = outcomeName(side, result.market);
       const rows = orders.map(order => {
-        const width = maximum ? order.stake_usd / maximum * 100 : 0;
+        const width = scale.width(order);
         const value = wholeStake([order]);
-        return `<li class="nv-depth-chart-row" aria-label="${label} ${american(order.odds)}, ${escape(value)} available"><span class="nv-depth-chart-odds">${american(order.odds)}</span><span class="nv-depth-chart-track"><span class="nv-depth-chart-fill" aria-hidden="true" style="--depth-width:${width.toFixed(4)}%"></span><span class="nv-depth-chart-amount" title="${escape(dollars(order.stake_usd))}">${escape(compactStake([order]))}</span></span></li>`;
+        return `<li class="nv-depth-chart-row" aria-label="${label} ${american(order.odds)}, ${escape(value)} available${scale.capped(order) ? ', bar capped' : ''}"><span class="nv-depth-chart-odds">${american(order.odds)}</span><span class="nv-depth-chart-track"><span class="nv-depth-chart-fill${scale.capped(order) ? ' nv-depth-capped' : ''}" aria-hidden="true" style="--depth-width:${width.toFixed(4)}%"></span><span class="nv-depth-chart-amount" title="${escape(value)}${scale.capped(order) ? ' (bar capped)' : ''}">${escape(compactStake([order]))}</span></span></li>`;
       }).join('');
       const average = availableAverage(orders);
       return `<section class="nv-depth-book" data-book-side="${side}" aria-label="${label} ${escape(sideName(side, result.market))} order book"><header class="nv-depth-book-header"><h3>${label}</h3><span>${escape(sideName(side, result.market))}</span></header><p class="nv-depth-book-caption">Available to take</p>${orders.length ? `<ol class="nv-depth-chart" aria-label="${label} prices and available stakes">${rows}</ol>` : `<p class="nv-depth-chart-empty">No ${label} liquidity available</p>`}<div class="nv-depth-book-total"><span>Total available</span><strong>${escape(wholeStake(orders))}</strong>${average !== null ? `<span class="nv-depth-book-average">at <b>${label} ${american(average)}</b> avg</span>` : ''}</div><p class="nv-depth-book-quote nv-depth-best">${quote ? `<span>Best sportsbook</span>${bookPrice(quote, side)}` : 'No fresh sportsbook price'}</p>${truncated ? `<p class="nv-depth-note">Top ${result.maxLevels || 20} price levels shown.</p>` : ''}</section>`;
     }).join('');
-    return `<div class="nv-depth-books" style="--depth-rows:${Math.max(1, ...books.map(book => book.orders.length))}">${panels}</div><p class="nv-depth-chart-key">Bars use the same dollar scale on both sides. Average odds cover the displayed liquidity.</p>${observedFooter(result.entry)}`;
+    return `${scaleNote(scale)}<div class="nv-depth-books" style="--depth-rows:${Math.max(1, ...books.map(book => book.orders.length))}">${panels}</div><p class="nv-depth-chart-key">Bars use the same dollar scale on both sides. Average odds cover the displayed liquidity.</p>${observedFooter(result.entry)}`;
   }
 
   function renderPreview(result, row) {
     if (!result.available) return '';
     const books = result.availableBooks.map(book => ({...book, orders: book.orders.slice(0, 3)}));
-    const maximum = Math.max(0, ...books.flatMap(book => book.orders.map(order => order.stake_usd)));
+    const scale = liquidityScale(books.flatMap(book => book.orders));
     return `<header class="nv-depth-preview-header"><strong>${escape(row.player || row.game)}</strong><span>${escape(result.provider?.name || 'Novig')} · ${escape(result.market?.title || '')} · Available to take</span></header><div class="nv-depth-preview-books">${books.map(({side, orders}) =>
-      `<section class="nv-depth-preview-side" data-preview-side="${side}" aria-label="${outcomeName(side, result.market)} ${escape(sideName(side, result.market))}"><h3>${outcomeName(side, result.market)} <small>${escape(sideName(side, result.market))}</small></h3>${orders.length ? `<ol>${orders.map(order => `<li class="nv-depth-preview-level"><b class="nv-depth-preview-odds">${american(order.odds)}</b><span class="nv-depth-preview-size" style="--preview-fill:${(maximum ? order.stake_usd / maximum * 100 : 0).toFixed(3)}%">${escape(compactStake([order]))}</span></li>`).join('')}</ol><p class="nv-depth-preview-total">Shown <strong>${escape(wholeStake(orders))}</strong></p>` : '<p class="nv-depth-preview-empty">No liquidity</p>'}</section>`
-    ).join('')}</div><footer>Top 3 prices per side · Before fees<br>Click icon for full book</footer>`;
+      `<section class="nv-depth-preview-side" data-preview-side="${side}" aria-label="${outcomeName(side, result.market)} ${escape(sideName(side, result.market))}"><h3>${outcomeName(side, result.market)} <small>${escape(sideName(side, result.market))}</small></h3>${orders.length ? `<ol>${orders.map(order => `<li class="nv-depth-preview-level"><b class="nv-depth-preview-odds">${american(order.odds)}</b><span class="nv-depth-preview-size${scale.capped(order) ? ' nv-depth-capped' : ''}" title="${escape(wholeStake([order]))}${scale.capped(order) ? ' (bar capped)' : ''}" style="--preview-fill:${scale.width(order).toFixed(3)}%">${escape(compactStake([order]))}</span></li>`).join('')}</ol><p class="nv-depth-preview-total">Shown <strong>${escape(wholeStake(orders))}</strong></p>` : '<p class="nv-depth-preview-empty">No liquidity</p>'}</section>`
+    ).join('')}</div>${scaleNote(scale)}<footer>Top 3 prices per side · Before fees<br>Click icon for full book</footer>`;
   }
 
   function renderResult(result, mode = 'available') {
@@ -746,7 +768,7 @@
     if (mode !== 'resting') return renderAvailable(result);
     const {side, orders, quote, comparison, entry} = result;
     const other = opposite(side);
-    const maxStake = Math.max(1, ...orders.map(order => order.opposite_stake_usd));
+    const scale = liquidityScale(orders, true);
     const matching = new Set(comparison.matching);
     let summary = '<p>No fresh conventional sportsbook price for this side. Comparison unavailable.</p>';
     if (quote) {
@@ -758,8 +780,8 @@
         summary += `<p class="nv-depth-comparison ${comparison.substantial ? 'nv-depth-comparison-strong' : ''}">Better price than resting orders · ${escape(wholeStake(comparison.matching))} maker stake${comparison.substantial ? '' : ` · below ${dollars(comparison.threshold)} highlight threshold`}</p><div class="nv-depth-metrics"><div><span>Matching maker stake · ${escape(sideName(side, result.market))}</span><strong>${escape(wholeStake(comparison.matching))}</strong></div><div><span>Opposite taker stake · ${escape(sideName(other, result.market))}</span><strong>${escape(wholeStake(comparison.matching, true))}</strong></div><div><span>Average requested odds</span><strong>${american(comparison.weightedOdds)} <small>${percent(comparison.weightedProbability)}</small></strong></div></div>`;
       } else summary += '<p>No sportsbook price is better than these resting-order prices.</p>';
     }
-    const rows = orders.map(order => `<tr${matching.has(order) ? ' class="nv-depth-matching"' : ''}><td>${american(order.odds)}<small>${escape(order.probability)} probability</small></td><td>${escape(wholeStake([order]))}</td><td><div class="nv-depth-bar" aria-hidden="true" style="--depth-width:${Math.max(1, order.opposite_stake_usd / maxStake * 100).toFixed(2)}%"></div><span>${american(order.opposite_odds)}</span><strong>${escape(wholeStake([order], true))}</strong></td></tr>`).join('');
-    return `<section class="nv-depth-summary">${summary}</section><p class="nv-depth-explainer">These resting bids want <strong>${escape(sideName(side, result.market))}</strong>. Taking them backs <strong>${escape(sideName(other, result.market))}</strong>. Maker stake and opposite taker stake are different amounts.</p><div class="nv-depth-totals"><span>Displayed maker stake <strong>${escape(wholeStake(orders))}</strong></span><span>Opposite taker stake <strong>${escape(wholeStake(orders, true))}</strong></span></div>${orders.length ? `<div class="nv-depth-table-wrap"><table class="nv-depth-table"><thead><tr><th scope="col">Maker wants<br>${escape(sideName(side, result.market))} odds</th><th scope="col">Maker<br>stake</th><th scope="col">Available to take · ${escape(sideName(other, result.market))}<br>Odds / taker stake</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="nv-depth-empty">No resting orders want ${escape(sideName(side, result.market).toLowerCase())} in this snapshot.</p>`}<p class="nv-depth-note">Bars show opposite taker stake. Amounts are shown in whole dollars, rounded down; calculations use full precision. ${result.truncated ? `Only the top ${result.maxLevels || 20} price levels are shown. ` : ''}Amounts and prices are before fees. Orders may change before a fill.</p><footer class="nv-depth-footer"><span>Observed ${escape(new Date(timestamp(entry.updated)).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short'}))}</span><p>Pending orders are not completed bets or fair value. ${result.market?.outcomes ? "Links open only the saved row selection." : "Yes links open the saved sportsbook selection; No links are unavailable."} This view places no bets.</p></footer>`;
+    const rows = orders.map(order => `<tr${matching.has(order) ? ' class="nv-depth-matching"' : ''}><td>${american(order.odds)}<small>${escape(order.probability)} probability</small></td><td>${escape(wholeStake([order]))}</td><td><div class="nv-depth-bar${scale.capped(order) ? ' nv-depth-capped' : ''}" aria-hidden="true" style="--depth-width:${scale.width(order).toFixed(2)}%"></div><span>${american(order.opposite_odds)}</span><strong>${escape(wholeStake([order], true))}</strong></td></tr>`).join('');
+    return `${scaleNote(scale)}<section class="nv-depth-summary">${summary}</section><p class="nv-depth-explainer">These resting bids want <strong>${escape(sideName(side, result.market))}</strong>. Taking them backs <strong>${escape(sideName(other, result.market))}</strong>. Maker stake and opposite taker stake are different amounts.</p><div class="nv-depth-totals"><span>Displayed maker stake <strong>${escape(wholeStake(orders))}</strong></span><span>Opposite taker stake <strong>${escape(wholeStake(orders, true))}</strong></span></div>${orders.length ? `<div class="nv-depth-table-wrap"><table class="nv-depth-table"><thead><tr><th scope="col">Maker wants<br>${escape(sideName(side, result.market))} odds</th><th scope="col">Maker<br>stake</th><th scope="col">Available to take · ${escape(sideName(other, result.market))}<br>Odds / taker stake</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="nv-depth-empty">No resting orders want ${escape(sideName(side, result.market).toLowerCase())} in this snapshot.</p>`}<p class="nv-depth-note">Bars show opposite taker stake. Amounts are shown in whole dollars, rounded down; calculations use full precision. ${result.truncated ? `Only the top ${result.maxLevels || 20} price levels are shown. ` : ''}Amounts and prices are before fees. Orders may change before a fill.</p><footer class="nv-depth-footer"><span>Observed ${escape(new Date(timestamp(entry.updated)).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short'}))}</span><p>Pending orders are not completed bets or fair value. ${result.market?.outcomes ? "Links open only the saved row selection." : "Yes links open the saved sportsbook selection; No links are unavailable."} This view places no bets.</p></footer>`;
   }
 
   function renderLoading(result, compact = false) {

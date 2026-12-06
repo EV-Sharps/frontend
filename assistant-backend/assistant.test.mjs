@@ -152,7 +152,8 @@ function routeHarness(overrides = {}) {
   return { requests, reserved: () => reserved, modelCalls: () => modelCalls, toolInits: () => toolInits,
     call: async (method, path, authorization, body, headers = {}, request = {}) => {
       const res = new EventEmitter(); res.statusCode = 200;
-      res.set = () => res; res.status = code => { res.statusCode = code; return res; };
+      res.headers = {}; res.set = (name, value) => { res.headers[name] = value; return res; };
+      res.status = code => { res.statusCode = code; return res; };
       res.json = data => { res.body = data; res.writableEnded = true; return res; };
       await routes.get(`${method} ${path}`)({ ...request, headers: { ...headers, authorization }, body }, res);
       return res;
@@ -168,15 +169,16 @@ function assertNoUsage(h) {
 
 test('provider rate, credit and spending limits stay distinct without exposing provider messages', async () => {
   const cases = [
-    ['rate_limit_exceeded', /requests too quickly/], ['slow_down', /requests too quickly/],
+    ['rate_limit_exceeded', /temporarily limited/], ['slow_down', /temporarily limited/],
     ['credit_balance_exhausted', /credits have run out/], ['insufficient_quota', /credits or billing/],
     ['api_key_spend_limit_exceeded', /spending limit/], ['project_spend_limit_exceeded', /spending limit/],
     ['organization_spend_limit_exceeded', /spending limit/], ['billing_hard_limit_reached', /spending limit/],
     ['organization_usage_limit_exceeded', /usage allowance/],
   ];
   for (const [code, message] of cases) {
-    const logs = []; let calls = 0, closed = 0;
+    const logs = []; let calls = 0, closed = 0, clock = Date.now();
     const h = routeHarness({
+      now: () => clock,
       env: { ...enabledEnv, ASSISTANT_MAX_CONCURRENT: '1' },
       logger: { warn: (...args) => logs.push(args) },
       makeTools: async () => ({ definitions: [], sources: () => [], close: async () => { closed++; } }),
@@ -190,11 +192,13 @@ test('provider rate, credit and spending limits stay distinct without exposing p
     assert.equal(answer.statusCode, 429);
     assert.match(answer.body.error, message);
     assert.equal(answer.body.provider_code, code);
-    assert.deepEqual(logs, [['[Ask AI] OpenAI request failed', { status: 429, code, request_id: 'req_test123' }]]);
+    assert.deepEqual(logs, [['[Ask AI] OpenAI request failed', { status: 429, code, request_id: 'req_test123',
+      ...(['rate_limit_exceeded', 'slow_down'].includes(code) ? { retry_after_ms: 60000 } : {}) }]]);
     assert.doesNotMatch(JSON.stringify([answer.body, logs]), /private-key|user question|org-private/);
     assert.equal(calls, 1); // Billing failures and delays beyond the retry budget stop immediately.
     assert.equal(h.reserved(), 1);
     assert.equal(closed, 1);
+    clock += 61000;
     assert.equal((await h.call('POST', '/api/assistant/chat', 'Bearer valid', question)).body.answer, 'Recovered');
   }
 });
@@ -202,7 +206,7 @@ test('provider rate, credit and spending limits stay distinct without exposing p
 test('unknown and malformed provider errors remain safe and preserve HTTP failure status', async () => {
   const cases = [
     [429, { error: { code: 'unrecognized-private-code', message: 'private details' } }, 'unknown', /provider is limiting/],
-    [429, { error: { type: 'rate_limit_error' } }, 'rate_limit_exceeded', /requests too quickly/],
+    [429, { error: { type: 'rate_limit_error' } }, 'rate_limit_exceeded', /temporarily limited/],
     [429, { error: { type: 'insufficient_quota' } }, 'insufficient_quota', /credits or billing/],
     [429, '<html>private details</html>', 'unknown', /provider is limiting/],
     [503, null, 'unknown', /temporarily unavailable/],
@@ -218,7 +222,8 @@ test('unknown and malformed provider errors remain safe and preserve HTTP failur
     assert.equal(answer.statusCode, status);
     assert.match(answer.body.error, message);
     assert.equal(answer.body.provider_code, code);
-    assert.deepEqual(logs[0][1], { status, code, request_id: null });
+    assert.deepEqual(logs[0][1], { status, code, request_id: null,
+      ...(code === 'rate_limit_exceeded' ? { retry_after_ms: 60000 } : {}) });
     assert.doesNotMatch(JSON.stringify([answer.body, logs]), /private|invalid request id/);
   }
 });
@@ -309,6 +314,64 @@ test('cancelling while waiting for a rate retry prevents another provider call',
     },
   });
   await assert.rejects(() => pending, error => error.name === 'AbortError');
+  assert.equal(calls, 1);
+});
+
+test('long provider cooldowns report the actual delay and reject repeat questions before reserving allowance', async () => {
+  let clock = Date.parse('2026-12-06T03:00:00Z'), calls = 0;
+  const logs = [];
+  const h = routeHarness({ now: () => clock, logger: { warn: (...args) => logs.push(args) },
+    makeTools: async () => ({ ...runOptions.tools, close: async () => {} }),
+    fetchImpl: async () => ++calls === 1 ? Response.json({ error: { code: 'rate_limit_exceeded', type: 'tokens', message: 'private account and question details' } },
+      { status: 429, headers: { 'retry-after': '47978', 'x-request-id': 'req_cooldown',
+        'x-ratelimit-limit-tokens': '100000', 'x-ratelimit-remaining-tokens': '1503',
+        'x-ratelimit-reset-tokens': '709h10m34.544s', 'x-ratelimit-limit-requests': '50',
+        'x-ratelimit-reset-requests': '16h15m11.024s', 'x-ratelimit-limit-project-tokens': 'private secret',
+        'x-ratelimit-reset-project-tokens': 'private secret' } }) : completedAnswer(),
+  });
+  const first = await h.call('POST', '/api/assistant/chat', 'Bearer valid', question);
+  assert.equal(first.statusCode, 429);
+  assert.match(first.body.error, /13 hours 20 minutes/);
+  assert.equal(first.body.retry_after_seconds, 47978);
+  assert.equal(first.headers['Retry-After'], '47978');
+  assert.deepEqual(logs[0][1].rate_limits, { limit_requests: 50, reset_requests: '16h15m11.024s',
+    limit_tokens: 100000, remaining_tokens: 1503, reset_tokens: '709h10m34.544s' });
+  clock += 1000;
+  const repeated = await h.call('POST', '/api/assistant/chat', 'Bearer valid', question);
+  assert.equal(repeated.statusCode, 429);
+  assert.equal(repeated.body.retry_after_seconds, 47977);
+  assert.equal(repeated.body.provider_code, 'rate_limit_exceeded');
+  assert.equal(h.reserved(), 1);
+  assert.equal(h.toolInits(), 1);
+  assert.equal(calls, 1);
+  assert.equal(logs.length, 1);
+  assert.doesNotMatch(JSON.stringify([first.body, repeated.body, logs]), /private|secret/);
+  assert.equal((await h.call('POST', '/api/assistant/chat', 'Bearer invalid', question)).statusCode, 401);
+  clock += 47977 * 1000;
+  assert.equal((await h.call('POST', '/api/assistant/chat', 'Bearer valid', question)).body.answer, 'Recovered');
+  assert.equal(h.reserved(), 2);
+  assert.equal(calls, 2);
+});
+
+test('a queued member rechecks a newly reported provider cooldown without spending a question', async () => {
+  let start, finish, calls = 0;
+  const started = new Promise(resolve => { start = resolve; });
+  const gate = new Promise(resolve => { finish = resolve; });
+  const h = routeHarness({ env: { ...enabledEnv, ASSISTANT_ACCESS_MODE: 'sharp', ASSISTANT_MAX_CONCURRENT: '1' },
+    supabase: { auth: { getUser: async id => ({ data: { user: { id } } }) } }, getTier: async () => 'sharp',
+    logger: { warn() {} }, makeTools: async () => ({ ...runOptions.tools, close: async () => {} }),
+    fetchImpl: async () => { calls++; start(); await gate; return rateFailure({ 'retry-after': '120' }); },
+  });
+  const first = h.call('POST', '/api/assistant/chat', 'Bearer a', question);
+  await started;
+  const queued = h.call('POST', '/api/assistant/chat', 'Bearer b', question);
+  await new Promise(resolve => setImmediate(resolve));
+  finish();
+  assert.equal((await first).statusCode, 429);
+  const rejected = await queued;
+  assert.equal(rejected.statusCode, 429);
+  assert.match(rejected.body.error, /2 minutes/);
+  assert.equal(h.reserved(), 1);
   assert.equal(calls, 1);
 });
 

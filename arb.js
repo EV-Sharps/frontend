@@ -4,7 +4,7 @@
   const $ = id => document.getElementById(id);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
   const finite = value => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value));
-  const money = value => finite(value) ? Number(value).toLocaleString('en-US', { style: 'currency', currency: 'USD' }) : 'Unknown';
+  const money = (value, places = 2) => finite(value) ? Number(value).toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: places, maximumFractionDigits: places }) : 'Unknown';
   const signedMoney = value => finite(value) ? `${Number(value) > 0 ? '+' : ''}${money(value)}` : '\u2014';
   const pct = value => finite(value) ? `${Number(value) > 0 ? '+' : ''}${Number(value).toFixed(2)}%` : '\u2014';
   const odds = value => finite(value) ? `${Number(value) > 0 ? '+' : ''}${Number(value).toLocaleString('en-US')}` : '\u2014';
@@ -80,7 +80,7 @@
       <div class="leg-selection"><strong>${esc(title(leg.side))} ${esc(leg.line)}</strong><span class="leg-odds">${esc(odds(leg.odds))}</span></div>
       <p class="leg-cash"><strong>${esc(money(leg.cash))}</strong> total cash</p>
       <small>Stake ${esc(money(leg.stake))}${esc(contracts)}<br>Fee ${esc(money(leg.fee))}</small>
-      ${manual ? '<small>Manually entered price \u00b7 limit unknown</small>' : `<span class="liquidity-badge ${verified ? '' : 'unknown'}">${verified ? 'Quoted amount fits' : 'Limit unverified'}</span><small>${hasCapacity ? `${esc(money(leg.liquidity))} quoted stake available` : 'Confirm the accepted stake'}</small><small>Updated ${esc(time(leg.updated_at))}</small>${marketLink(leg.link)}`}
+      ${manual ? '<small>Manually entered price \u00b7 limit unknown</small>' : `<span class="liquidity-badge ${verified ? '' : 'unknown'}">${verified ? 'Quoted amount fits' : 'Limit unverified'}</span><small>${hasCapacity ? `${esc(money(leg.liquidity, 0))} quoted stake available` : 'Confirm the accepted stake'}</small><small>Updated ${esc(time(leg.updated_at))}</small>${marketLink(leg.link)}`}
       ${leg.fee_note ? `<small>${esc(leg.fee_note)}</small>` : ''}
     </section>`;
   }

@@ -180,6 +180,47 @@ def table_checks(browser, base, artifacts):
     print("Table preview: both providers/sides, executable top three and units, pointer/focus/Escape, full modal, refreshed/removed/blurred/expired data, edge bounds and cleanup passed.")
 
 
+def extreme_scale_checks(browser, base, artifacts):
+    page, errors = HARNESS["new_page"](browser, base, "atgs")
+    payload = fixture()
+    kal = payload["kalshiDepth"]["tor @ bos"]["depth alpha"]
+    kal["sides"][0]["orders"] = [
+        {"probability": "0.1", "contracts": "10000"},
+        {"probability": "0.01", "contracts": "300000"},
+    ]
+    kal["sides"][1]["orders"] = [{"probability": "0.85", "contracts": "20000"}]
+    install(page, payload)
+    hover(page, "kal")
+    expect(preview(page).locator(".nv-depth-scale-note")).to_contain_text("$9,000")
+    expect(preview(page).locator(".nv-depth-capped")).to_have_text("$297k")
+    assert_fits(page)
+    trigger(page, "kal").click()
+    dialog = page.locator("#novig-depth-dialog")
+    expect(dialog.locator(".nv-depth-scale-note")).to_contain_text("Striped bars exceed the scale")
+    rows = dialog.locator('[data-book-side="under"] .nv-depth-chart-row')
+    expect(rows).to_have_count(2)
+    expect(rows.nth(1)).to_contain_text("-9900")
+    expect(rows.nth(1)).to_contain_text("$297k")
+    capped = rows.nth(1).locator(".nv-depth-chart-fill")
+    expect(capped).to_have_class("nv-depth-chart-fill nv-depth-capped")
+    assert "repeating-linear-gradient" in capped.evaluate("el => getComputedStyle(el).backgroundImage")
+    yes_bar = dialog.locator('[data-book-side="over"] .nv-depth-chart-fill')
+    assert abs(float(yes_bar.evaluate("el => el.style.getPropertyValue('--depth-width')").strip('%')) - 100 / 3) < .001
+    expect(dialog.locator('[data-book-side="under"] .nv-depth-book-total > strong')).to_have_text("$306,000")
+    for width in [1280, 390, 320]:
+        page.set_viewport_size({"width": width, "height": 844})
+        for selector in [".nv-depth-content", ".nv-depth-scale-note", ".nv-depth-book", ".nv-depth-chart-row"]:
+            for element in dialog.locator(selector).all():
+                assert element.evaluate("el => el.scrollWidth <= el.clientWidth + 1"), (width, selector)
+        page.screenshot(path=str(artifacts / f"kal-extreme-scale-{width}.png"))
+    dialog.locator('[data-depth-mode="resting"]').click()
+    expect(dialog.locator(".nv-depth-scale-note")).to_contain_text("$9,000")
+    expect(dialog.locator(".nv-depth-bar.nv-depth-capped")).to_have_count(1)
+    assert not errors, errors
+    page.close()
+    print("Extreme prices: capped striped bars, shared proportional scale, preserved dollars, preview/resting views and desktop/mobile fit passed.")
+
+
 def card_checks(browser, base, artifacts):
     page, errors = HARNESS["new_page"](browser, base, "atgs")
     install(page, fixture())
@@ -265,6 +306,7 @@ def main():
             browser = playwright.chromium.launch(headless=True, args=["--disable-logging", f"--log-file={artifacts / 'chromium.log'}"])
             base = f"http://localhost:{server.server_port}"
             table_checks(browser, base, artifacts)
+            extreme_scale_checks(browser, base, artifacts)
             keyboard_return_checks(browser, base)
             card_checks(browser, base, artifacts)
             touch_checks(browser, base)

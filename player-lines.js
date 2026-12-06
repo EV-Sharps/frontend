@@ -143,7 +143,8 @@
 			const display = escape(options.formatOdds(price > 0 ? `+${price}` : String(price)));
 			const best = payout(price) === entry.best[side];
 			const amount = entry.liquidity.get(book)?.[side] ?? null;
-			const liquidity = amount === null ? '' : `<small class="player-lines-liquidity" title="${escape(labels[side])} liquidity: $${amount.toLocaleString('en-US')}">($${amount.toLocaleString('en-US')})</small>`;
+			const dollars = amount?.toLocaleString('en-US', { maximumFractionDigits: 0 });
+			const liquidity = amount === null ? '' : `<small class="player-lines-liquidity" title="${escape(labels[side])} liquidity: $${dollars}">($${dollars})</small>`;
 			return `<span class="player-lines-price${best ? " is-best" : ""}" data-line-side="${side}"><span title="${escape(labels[side])}${best ? ' · Highest listed price' : ''}">${display}</span>${liquidity}</span>`;
 		};
 		const selectedLine = line => line === comparisonLine(selected, options);

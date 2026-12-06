@@ -53,8 +53,8 @@ export function validateMessages(body) {
 }
 
 const providerLimitMessages = new Map([
-  ['rate_limit_exceeded', 'The AI service is receiving requests too quickly. Please wait a minute and try again.'],
-  ['slow_down', 'The AI service is receiving requests too quickly. Please wait a minute and try again.'],
+  ['rate_limit_exceeded', 'The AI provider has temporarily limited Ask AI. Please try again later.'],
+  ['slow_down', 'The AI provider has temporarily limited Ask AI. Please try again later.'],
   ['credit_balance_exhausted', 'Ask AI is unavailable because the site\'s AI credits have run out. Please contact support.'],
   ['insufficient_quota', 'Ask AI is unavailable because the site\'s AI credits or billing limits need attention. Please contact support.'],
   ['billing_hard_limit_reached', 'Ask AI has reached its AI provider spending limit. Please contact support.'],
@@ -64,7 +64,32 @@ const providerLimitMessages = new Map([
   ['organization_usage_limit_exceeded', 'Ask AI has reached its AI provider usage allowance. Please contact support.'],
 ]);
 
-async function providerError(response) {
+const isRateError = error => error instanceof AssistantError && error.status === 429
+  && ['rate_limit_exceeded', 'slow_down'].includes(error.provider?.code);
+
+function cooldownMessage(milliseconds) {
+  const minutes = Math.ceil(milliseconds / 60000), hours = Math.floor(minutes / 60);
+  const units = (n, unit) => `${n} ${unit}${n === 1 ? '' : 's'}`;
+  const duration = milliseconds < 60000 ? units(Math.max(1, Math.ceil(milliseconds / 1000)), 'second')
+    : hours ? `${units(hours, 'hour')}${minutes % 60 ? ` ${units(minutes % 60, 'minute')}` : ''}` : units(minutes, 'minute');
+  return `The AI provider has temporarily limited Ask AI. Please try again in about ${duration}.`;
+}
+
+function providerLimits(response) {
+  const limits = {};
+  for (const scope of ['requests', 'tokens', 'project-tokens']) {
+    for (const kind of ['limit', 'remaining', 'reset']) {
+      const value = response.headers?.get(`x-ratelimit-${kind}-${scope}`);
+      if (value == null) continue;
+      if (kind === 'reset') {
+        if (value.length <= 64 && /^(?:\d+(?:\.\d+)?(?:ms|s|m|h|d))+$/.test(value)) limits[`${kind}_${scope}`] = value;
+      } else if (/^\d+$/.test(value) && Number.isSafeInteger(Number(value))) limits[`${kind}_${scope}`] = Number(value);
+    }
+  }
+  return limits;
+}
+
+async function providerError(response, now) {
   let details;
   try { details = (await response.json())?.error; } catch { /* Proxies may return non-JSON errors. */ }
   // Never forward provider messages: they may contain account details or request input.
@@ -78,10 +103,20 @@ async function providerError(response) {
   const requestId = response.headers?.get('x-request-id');
   error.provider = { status: response.status, code,
     request_id: /^[A-Za-z0-9_-]{1,128}$/.test(requestId || '') ? requestId : null };
+  const limits = providerLimits(response);
+  if (Object.keys(limits).length) error.provider.rate_limits = limits;
+  if (isRateError(error)) {
+    const delay = retryAfterDelay(response, now);
+    if (delay !== null && Number.isSafeInteger(delay)) {
+      error.retryAfterMs = delay;
+      error.provider.retry_after_ms = delay;
+      error.message = cooldownMessage(delay);
+    }
+  }
   return error;
 }
 
-function retryDelay(response, attempt, now) {
+function retryAfterDelay(response, now) {
   const seconds = response.headers?.get('retry-after')?.trim();
   if (seconds) {
     if (/^\d+(?:\.\d+)?$/.test(seconds)) return Math.ceil(Number(seconds) * 1000);
@@ -93,7 +128,11 @@ function retryDelay(response, attempt, now) {
   }
   const milliseconds = response.headers?.get('retry-after-ms')?.trim();
   if (milliseconds && /^\d+(?:\.\d+)?$/.test(milliseconds)) return Math.ceil(Number(milliseconds));
-  return 1000 * 2 ** attempt + Math.floor(Math.random() * 250);
+  return null;
+}
+
+function retryDelay(response, attempt, now) {
+  return retryAfterDelay(response, now) ?? 1000 * 2 ** attempt + Math.floor(Math.random() * 250);
 }
 
 export async function runAssistant({ messages, tools, apiKey, model, signal, fetchImpl = fetch, now = Date.now,
@@ -116,8 +155,8 @@ export async function runAssistant({ messages, tools, apiKey, model, signal, fet
         body: JSON.stringify(body), signal,
       });
       if (response.ok) break;
-      const error = await providerError(response);
-      if (response.status !== 429 || !['rate_limit_exceeded', 'slow_down'].includes(error.provider.code) || rateRetries >= 2) throw error;
+      const error = await providerError(response, now);
+      if (!isRateError(error) || rateRetries >= 2) throw error;
       const delay = retryDelay(response, rateRetries, now);
       // Two retries per question, each at most ten seconds, within the existing deadline.
       // Never shorten a provider delay to fit the budget or retry a billing failure.
@@ -147,7 +186,7 @@ export async function runAssistant({ messages, tools, apiKey, model, signal, fet
 
 export function registerAssistantRoutes(app, {
   supabase, getTier, getEV, getSnapshotMetadata, json, site = 'https://evsharps.com',
-  env = process.env, fetchImpl = fetch, makeTools = createAssistantTools, reserveBudget, movement, logger = console, waitForRetry,
+  env = process.env, fetchImpl = fetch, makeTools = createAssistantTools, reserveBudget, movement, logger = console, waitForRetry, now = Date.now,
 }) {
   const accessMode = env.ASSISTANT_ACCESS_MODE || 'admin';
   const localOrigin = localDevelopmentOrigin(site, env);
@@ -159,6 +198,17 @@ export function registerAssistantRoutes(app, {
   const dataService = createAssistantDataService({ getEV, getSnapshotMetadata, movement });
   const queue = createAssistantQueue({ concurrency: Number(env.ASSISTANT_MAX_CONCURRENT || 3),
     maxQueued: Number(env.ASSISTANT_MAX_QUEUED ?? 20), timeoutMs: Number(env.ASSISTANT_QUEUE_TIMEOUT_MS || 15000) });
+  let providerCooldown = null;
+  const checkProviderCooldown = () => {
+    if (!providerCooldown) return;
+    const remaining = providerCooldown.until - now();
+    if (remaining <= 0) { providerCooldown = null; return; }
+    const error = new AssistantError(429, cooldownMessage(remaining));
+    error.retryAfterMs = remaining;
+    error.provider = providerCooldown.provider;
+    error.fromCooldown = true;
+    throw error;
+  };
   const unavailableMessage = req => {
     if (!isLocalDevelopmentRequest(req, localOrigin)) return 'The assistant is being prepared. Please check back soon.';
     const missing = [];
@@ -180,10 +230,16 @@ export function registerAssistantRoutes(app, {
     if (tier !== 'sharp') throw new AssistantError(403, 'Ask AI requires a Sharp membership.');
     return { user: data.user, tier };
   };
-  const sendError = (res, error) => res.status(error instanceof AssistantError ? error.status : 503).json({
-    error: error instanceof AssistantError ? error.message : 'The assistant is temporarily unavailable. Please try again.',
-    ...(error instanceof AssistantError && error.provider ? { provider_code: error.provider.code } : {}),
-  });
+  const sendError = (res, error) => {
+    const seconds = error instanceof AssistantError && Number.isFinite(error.retryAfterMs)
+      ? Math.max(1, Math.ceil(error.retryAfterMs / 1000)) : null;
+    if (seconds !== null) res.set('Retry-After', String(seconds));
+    return res.status(error instanceof AssistantError ? error.status : 503).json({
+      error: error instanceof AssistantError ? error.message : 'The assistant is temporarily unavailable. Please try again.',
+      ...(error instanceof AssistantError && error.provider ? { provider_code: error.provider.code } : {}),
+      ...(seconds !== null ? { retry_after_seconds: seconds } : {}),
+    });
+  };
   app.get('/api/assistant/status', async (req, res) => {
     res.set('Cache-Control', 'private, no-store');
     if (!enabled) return res.json({ available: false, message: unavailableMessage(req) });
@@ -200,10 +256,12 @@ export function registerAssistantRoutes(app, {
     try {
       ({ user, tier } = await authorize(req));
       const messages = validateMessages(req.body);
+      checkProviderCooldown();
       const admission = await queue.acquire(user.id, { signal }); release = admission.release;
       // A queued member may have signed out or lost access while waiting.
       if (admission.waited) ({ user, tier } = await authorize(req));
       signal.throwIfAborted();
+      checkProviderCooldown();
       const allowance = await reserve(user.id);
       const access = { tier, signal };
       tools = await makeTools({ tier, site, signal, readPresets: presets,
@@ -214,10 +272,14 @@ export function registerAssistantRoutes(app, {
         queryMovement: movement ? args => dataService.biggestMoves(args, access) : undefined,
       });
       const answer = await runAssistant({ messages, tools, apiKey: env.OPENAI_API_KEY,
-        model: env.OPENAI_MODEL || 'gpt-6-luna', signal, fetchImpl, waitForRetry });
+        model: env.OPENAI_MODEL || 'gpt-6-luna', signal, fetchImpl, waitForRetry, now });
       if (!signal.aborted && !res.destroyed) res.json({ ...answer, ...allowance });
     } catch (error) {
-      if (error instanceof AssistantError && error.provider) logger.warn('[Ask AI] OpenAI request failed', error.provider);
+      if (isRateError(error) && !error.fromCooldown) {
+        const until = now() + Math.max(1000, error.retryAfterMs ?? 60000);
+        if (!providerCooldown || until > providerCooldown.until) providerCooldown = { until, provider: error.provider };
+      }
+      if (error instanceof AssistantError && error.provider && !error.fromCooldown) logger.warn('[Ask AI] OpenAI request failed', error.provider);
       if (!res.destroyed) sendError(res, signal.aborted ? new AssistantError(504, 'The answer took too long. Please try a narrower question.') : error);
     } finally {
       await tools?.close().catch(() => {});

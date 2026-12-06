@@ -7111,7 +7111,7 @@ function getExtremeMarketDisagreement(row) {
 		// Require a much larger disagreement there, and never use another exchange
 		// as confirmation. A quote can be real without being a useful fair-price signal.
 		const sparsePrediction = MARKET_PREDICTION_BOOKS.has(book)
-			&& probability >= 10 * medianProbability && probability - medianProbability >= 0.25;
+			&& probability >= 10 * medianProbability && probability - medianProbability >= 0.20;
 		const consensusDisagreement = others.length >= 3
 			&& probability > 3 * medianProbability && probability - medianProbability >= 0.15;
 		if (sparsePrediction || consensusDisagreement) {
@@ -7408,7 +7408,7 @@ function initFilterBuilderWindow() {
 		<p id="fb-market-disagreements-help" class="fb-stat-hint">Rows with prices far from other sportsbooks are hidden by default.</p>
 		<details id="fb-market-disagreements-details" class="fb-help-details">
 			<summary>How it works</summary>
-			<p class="fb-stat-hint">A row is hidden when a contributing devig price implies over 3&times; the median probability and at least 15 percentage points more than 3+ other sportsbooks. Prediction-market prices also trigger this at 10&times; or more and a 25-point gap versus 1+ sportsbooks. Comparisons use the same line and side; exchanges are excluded from the sportsbook median.</p>
+			<p class="fb-stat-hint">A row is hidden when a contributing devig price implies over 3&times; the median probability and at least 15 percentage points more than 3+ other sportsbooks. Prediction-market prices also trigger this at 10&times; or more and a 20-point gap versus 1+ sportsbooks. Comparisons use the same line and side; exchanges are excluded from the sportsbook median.</p>
 		</details>
 		<p id="fb-market-disagreements-status" class="fb-stat-hint" role="status"></p>`;
 	if (liquidity) {

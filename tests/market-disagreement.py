@@ -232,21 +232,25 @@ class MarketDisagreementTests(unittest.TestCase):
                     RES.data = [
                         ['tari eason', {fd:'4000', nv:'-104', px:'-25000'}],
                         ['aaron nesmith', {hr:'6000', px:'130'}],
+                        ['jarrett allen', {hr:'6000', bv:'4500', px:'300'}],
                         ['normal points', base.bookOdds],
-                    ].map(([player, bookOdds]) => ({...structuredClone(base), player, bookOdds}));
+                    ].map(([player, bookOdds]) => ({...structuredClone(base), player, bookOdds,
+                        ...(player === 'jarrett allen' ? {prop:'pts', handicap:'34.5'} : {})}));
                     DEVIG=''; WEIGHT=''; REQUIRED=[]; DEVIG_EXCLUDED=[];
                     updateRequiredDropdown();
                     return changeFilter();
                 }""")
                 self.expect_names(['normal points'])
-                self.assertEqual(self.page.evaluate('FB_MARKET_DISAGREEMENT_COUNT'), 2)
+                self.assertEqual(self.page.evaluate('FB_MARKET_DISAGREEMENT_COUNT'), 3)
                 self.menu()
-                expect(self.page.locator('#fb-market-disagreements-details')).to_contain_text('25-point gap')
-                expect(self.page.locator(STATUS)).to_have_text('2 matching rows hidden in the current selection.')
+                expect(self.page.locator('#fb-market-disagreements-details')).to_contain_text('20-point gap')
+                expect(self.page.locator(STATUS)).to_have_text('3 matching rows hidden in the current selection.')
                 self.page.locator(CONTROL).check()
                 self.apply()
-                self.expect_names(['aaron nesmith', 'normal points', 'tari eason'])
+                self.expect_names(['aaron nesmith', 'jarrett allen', 'normal points', 'tari eason'])
                 self.assertEqual(self.page.evaluate("RES.data.find(row => row.player === 'tari eason').bookOdds.px"), '-25000')
+                self.assertEqual(self.page.evaluate("Object.fromEntries(Object.entries(RES.data.find(row => row.player === 'jarrett allen').bookOdds).filter(([,price]) => price != null))"),
+                                 {'hr': '6000', 'bv': '4500', 'px': '300'})
                 self.clear()
                 self.expect_names(['normal points'])
 

@@ -215,6 +215,32 @@ function startTableRefresh(refresh, { intervalMs = 30000 } = {}) {
 	return controller;
 }
 
+// Reuse read-only player/history context across alternate lines. Mutable prices
+// and calculated values stay on each individual row. Plain feeds also work while
+// the API and frontend are deployed separately.
+function decodeOddsResponse(payload) {
+	if (payload?.format !== 'odds-v1') return { data: payload, contentId: null };
+	const { feed, shared, contentId } = payload;
+	const fields = new Set(['oppRank', 'usage', 'links', 'hitRates', 'snaps', 'logs', 'homeLogs', 'awayLogs', 'bvtLogs']);
+	const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+	const invalid = () => { throw new Error('Invalid compact odds response'); };
+	if (!object(feed) || !Array.isArray(feed.data) || !object(shared) || !/^[a-f0-9]{64}$/.test(contentId)) invalid();
+	for (const [field, values] of Object.entries(shared)) {
+		if (!fields.has(field) || !Array.isArray(values) || values.some(value => value === null || typeof value !== 'object')) invalid();
+	}
+	feed.data = feed.data.map(entry => {
+		if (!Array.isArray(entry) || entry.length !== 2 || !object(entry[0]) || !object(entry[1])) invalid();
+		const [row, refs] = entry;
+		for (const [field, index] of Object.entries(refs)) {
+			if (!fields.has(field) || Object.prototype.hasOwnProperty.call(row, field) || !Number.isInteger(index)
+				|| index < 0 || !shared[field] || index >= shared[field].length) invalid();
+			row[field] = shared[field][index];
+		}
+		return row;
+	});
+	return { data: feed, contentId };
+}
+
 // Keep periodic refreshes from overlapping; the returned promise covers rendering.
 function createDataRefresh(url, applyData, onUnchanged = () => {}) {
 	let pending;
@@ -232,18 +258,20 @@ function createDataRefresh(url, applyData, onUnchanged = () => {}) {
 				const requestUrl = url();
 				const requestToken = ACCESS_TOKEN;
 				const requestStarted = performance.now();
-				const response = await fetch(requestUrl, {
+				const transportUrl = new URL(requestUrl, window.location?.href || 'http://localhost');
+				transportUrl.searchParams.set('format', 'compact-v1');
+				const response = await fetch(transportUrl.toString(), {
 					headers: { Authorization: `Bearer ${requestToken}` },
 					signal: controller.signal
 				});
 				if (!response.ok) throw new Error(`Request failed (${response.status})`);
-				const data = await response.json();
+				const { data, contentId } = decodeOddsResponse(await response.json());
 				const receivedAt = performance.now();
 				if (!data || (!Array.isArray(data) && !Array.isArray(data.data))) throw new Error('Invalid data response');
 				// Capture server values before filtering adds computed fields to RES.
 				// Compare all content, including games/times/weather, except freshness metadata.
 				const { updated, ...content } = data;
-				const payload = JSON.stringify(Array.isArray(data) ? data : content);
+				const payload = contentId ? `compact:${contentId}` : JSON.stringify(Array.isArray(data) ? data : content);
 				await tableReady;
 				if (payload === lastPayload && requestUrl === lastUrl && requestToken === lastToken) {
 					await onUnchanged(data);

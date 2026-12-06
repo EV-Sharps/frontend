@@ -135,9 +135,12 @@ function loadMoreCards() {
 	CURRENT_CARD_INDEX = endIndex;
 	IS_LOADING_CARDS = false;
 	
-	// Edge case: If the loaded cards don't fill the container (e.g., on a large monitor), 
-	// immediately load the next batch until the container is full or all data is loaded.
-	if (container.scrollHeight <= container.clientHeight && CURRENT_CARD_INDEX < data.length) {
+	// The grid grows with its cards, so its scrollHeight and clientHeight stay
+	// equal even after thousands of cards. Measure the actual scrolling viewport
+	// instead; hidden/zero-height views must never drain the entire feed either.
+	const viewport = document.getElementById("table-container");
+	if (viewport?.clientHeight > 0 && viewport.getClientRects().length
+		&& viewport.scrollHeight <= viewport.clientHeight && CURRENT_CARD_INDEX < data.length) {
 		loadMoreCards();
 	}
 }

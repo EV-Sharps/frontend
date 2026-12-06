@@ -266,13 +266,37 @@ test('screenshot alternate lines are hidden even with only one or two sportsbook
     }
 });
 
-test('the sparse rule requires both a tenfold ratio and a 25-point gap, only for prediction markets', () => {
+test('Jarrett Allen +6000/+4500 versus ProphetX +300 is hidden by default on the same points line', () => {
+    const row = longshot({}, { player: 'Jarrett Allen', prop: 'pts', handicap: 34.5, book: 'hr',
+        line: 6000, ev: 590.2, bookOdds: { hr: '6000', bv: '4500', px: '300' } });
+    const before = JSON.stringify(row);
+    for (const options of [{}, { DEVIG: 'px', WEIGHT: '1' }]) {
+        const context = load(options);
+        const result = context.getExtremeMarketDisagreement(row);
+        assert.ok(result, 'The 23-point prediction-market gap must not pass through the sparse rule');
+        assert.equal(result.book, 'px');
+        assert.equal(result.peerCount, 2);
+        close(result.probability, .25);
+        close(result.medianProbability, (implied(6000) + implied(4500)) / 2);
+        assert.equal(context.passesFilterBuilder(row), false);
+        context.setConfig({ marketDisagreements: { enabled: true } });
+        assert.equal(context.passesFilterBuilder(row), true);
+        context.DEVIG_EXCLUDED = ['px'];
+        context.setConfig({});
+        assert.equal(context.passesFilterBuilder(row), true, 'Excluding the reference removes its disagreement');
+    }
+    assert.equal(JSON.stringify(row), before);
+});
+
+test('the sparse rule requires both a tenfold ratio and a 20-point gap, only for prediction markets', () => {
     for (const book of ['nv', 'px', 'kal', 'poly']) {
         const context = load({ DEVIG: book, WEIGHT: '1' });
         for (const [sportsbook, prediction, hidden] of [
             ['1900', '-100', true], // Exactly 10x.
             ['1900', '101', false], // Below 10x despite a large absolute gap.
-            ['9900', '300', false], // 25x, but only a 24-point gap.
+            ['9900', '300', true], // 25x with a 24-point gap.
+            ['9900', '375', true], // Just over the 20-point gap.
+            ['9900', '377', false], // Just below the gap, despite a >20x ratio.
             ['9900', '280', true],
             ['4000', '3000', false], // Ordinary longshot differences.
             ['4000', '6000', false], // A better exchange offer is not a short reference outlier.

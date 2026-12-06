@@ -121,11 +121,89 @@ test('model tool round trip carries real tool results, bounds work, and keeps cr
   assert.equal(result.answer, 'Recorded profit is +8u.');
   assert.equal(bodies[1].input.at(-1).type, 'function_call_output');
   assert.equal(JSON.parse(bodies[1].input.at(-1).output).rows[0].profit_units, 8);
-  assert.ok(bodies.every(body => body.store === false && body.max_output_tokens === 1200));
+  assert.ok(bodies.every(body => body.store === false && body.max_output_tokens === 3000));
   let calls = 0;
   await assert.rejects(() => runAssistant({ messages: [{ role: 'user', content: 'loop' }], apiKey: 'test', model: 'gpt-6-luna', tools,
     fetchImpl: async () => { calls++; return Response.json({ output: [{ type: 'function_call', name: 'loop', call_id: `c${calls}`, arguments: '{}' }] }); } }));
   assert.equal(calls, 4);
+});
+
+test('two-reference DraftKings ATTD comparison survives an unfinished final answer without repeating EV lookups', async () => {
+  const now = () => Date.parse('2026-12-06T00:54:00Z');
+  const feed = { times: { 'away @ home': '2026-12-06T03:10:00Z' },
+    updated: { circa: '2026-12-06T00:53:00Z', nv: '2026-12-06T00:53:00Z', dk: '2026-12-06T00:53:00Z' },
+    data: [{ player: 'Player One', game: 'away @ home', dt: '2026-12-05', prop: 'attd', handicap: .5,
+      bookOdds: { circa: '500/-670', nv: '500/-650', dk: '650' } }] };
+  const real = await createAssistantTools({ tier: 'sharp', now, readOdds: async () => feed });
+  const bodies = [], lookups = [], logs = [];
+  const tools = { ...real, call: async (name, args) => { lookups.push(args); return real.call(name, args); } };
+  try {
+    const result = await runAssistant({ apiKey: 'private-key-fixture', model: 'gpt-6-luna', now, tools,
+      messages: [{ role: 'user', content: 'Draftkings +EV ATTD lines. Probit method. Either vs Circa or Novig. Sort based on what place you would think they would finish in a Legends of the Hidden Temple run' }],
+      logger: { warn: (...args) => logs.push(args) },
+      fetchImpl: async (_url, options) => {
+        const body = JSON.parse(options.body); bodies.push(body);
+        if (bodies.length <= 2) return Response.json({ status: 'completed', output: [{ type: 'function_call',
+          call_id: `reference-${bodies.length}`, name: 'search_positive_ev', arguments: JSON.stringify({
+            sport: 'nfl', prop: 'attd', method: 'probit', betting_book: 'draftkings', reference_book: bodies.length === 1 ? 'circa' : 'nv',
+          }) }] });
+        const results = body.input.filter(item => item.type === 'function_call_output').map(item => JSON.parse(item.output));
+        assert.equal(results.length, 2);
+        assert.deepEqual(results.map(report => report.rows[0].reference_book), ['circa', 'nv']);
+        assert.ok(results.every(report => report.method === 'probit' && report.rows[0].betting_book === 'dk' && report.rows[0].side === 'over' && report.rows[0].ev_percent > 0));
+        if (bodies.length === 3) return Response.json({ status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' },
+          usage: { output_tokens: 3000, output_tokens_details: { reasoning_tokens: 2900 } },
+          output: [{ type: 'message', content: [{ type: 'output_text', text: 'PRIVATE_UNFINISHED_TEXT' }] }] },
+          { headers: { 'x-request-id': 'req_finish_fixture' } });
+        assert.deepEqual(body.input, bodies[2].input, 'Retry retains verified results without the unfinished text');
+        return Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text',
+          text: 'For fun: Player One wins the temple run. DraftKings +650, over 0.5 touchdowns; positive Probit EV versus Circa and Novig.' }] }] });
+      } });
+    assert.match(result.answer, /For fun/);
+    assert.equal(result.sources.length, 2);
+    assert.equal(lookups.length, 2);
+    assert.deepEqual(bodies.map(body => body.max_output_tokens), [3000, 3000, 3000, 6000]);
+    assert.deepEqual(logs, [['[Ask AI] Response did not finish', { status: 'incomplete', reason: 'max_output_tokens',
+      request_id: 'req_finish_fixture', max_output_tokens: 3000, output_tokens: 3000, reasoning_tokens: 2900, retrying: true }]]);
+    assert.doesNotMatch(JSON.stringify(logs), /private-key|PRIVATE_UNFINISHED_TEXT|Player One|Hidden Temple/);
+  } finally { await real.close(); }
+});
+
+test('truncated function calls are neither executed nor replayed during output recovery', async () => {
+  const bodies = []; let lookups = 0;
+  const result = await runAssistant({ apiKey: 'test', model: 'gpt-6-luna', messages: [{ role: 'user', content: 'Check odds' }],
+    tools: { definitions: [], sources: () => [], call: async () => { lookups++; return { rows: [] }; } }, logger: { warn() {} },
+    fetchImpl: async (_url, options) => {
+      const body = JSON.parse(options.body); bodies.push(body);
+      if (bodies.length === 1) return Response.json({ status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' },
+        output: [{ type: 'function_call', call_id: 'unfinished', name: 'lookup', arguments: '{"sport":' }] });
+      if (bodies.length === 2) {
+        assert.deepEqual(body.input, bodies[0].input);
+        return Response.json({ status: 'completed', output: [{ type: 'function_call', call_id: 'complete', name: 'lookup', arguments: '{}' }] });
+      }
+      return Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'No qualifying odds.' }] }] });
+    } });
+  assert.equal(result.answer, 'No qualifying odds.');
+  assert.equal(lookups, 1);
+  assert.equal(bodies.length, 3);
+});
+
+test('output recovery is bounded, does not retry other finish reasons, and logs only diagnostic metadata', async () => {
+  for (const [status, reason, expectedCalls] of [['incomplete', 'max_output_tokens', 2], ['incomplete', 'content_filter', 1],
+    ['incomplete', 'private-provider-message', 1], ['failed', null, 1], ['completed', null, 1]]) {
+    const logs = [], bodies = [];
+    await assert.rejects(() => runAssistant({ apiKey: 'secret', model: 'gpt-6-luna', messages: [{ role: 'user', content: 'private question' }],
+      tools: { definitions: [], sources: () => [] }, logger: { warn: (...args) => logs.push(args) },
+      fetchImpl: async (_url, options) => {
+        bodies.push(JSON.parse(options.body));
+        return Response.json({ status, incomplete_details: { reason }, output: [], error: { message: 'private-provider-message' },
+          usage: { output_tokens: 'private-token-data' } });
+      } }), error => error.status === 503 && !error.message.includes('narrower question'));
+    assert.equal(bodies.length, expectedCalls);
+    assert.deepEqual(bodies.map(body => body.max_output_tokens), expectedCalls === 2 ? [3000, 6000] : [3000]);
+    assert.equal(logs.at(-1)[1].retrying, false);
+    assert.doesNotMatch(JSON.stringify(logs), /private|secret/);
+  }
 });
 
 const adminId = 'fdbcf9b5-1350-415c-99cd-87440fbaa164';
@@ -232,6 +310,29 @@ const rateFailure = (headers = {}, code = 'rate_limit_exceeded') => Response.jso
 const completedAnswer = () => Response.json({ output: [{ type: 'message', content: [{ type: 'output_text', text: 'Recovered' }] }] });
 const runOptions = { messages: [{ role: 'user', content: 'hello' }], apiKey: 'test', model: 'gpt-6-luna',
   tools: { definitions: [], sources: () => [] } };
+
+test('output-limit recovery reserves one member question and respects cancellation', async () => {
+  let calls = 0;
+  const h = routeHarness({ logger: { warn() {} },
+    makeTools: async () => ({ ...runOptions.tools, close: async () => {} }),
+    fetchImpl: async () => ++calls === 1
+      ? Response.json({ status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' }, output: [] })
+      : completedAnswer(),
+  });
+  const answer = await h.call('POST', '/api/assistant/chat', 'Bearer valid', question);
+  assert.equal(answer.statusCode, 200);
+  assert.equal(answer.body.answer, 'Recovered');
+  assert.equal(answer.body.remaining_today, 19);
+  assert.equal(calls, 2);
+  assert.equal(h.reserved(), 1);
+  const controller = new AbortController(); calls = 0;
+  await assert.rejects(() => runAssistant({ ...runOptions, signal: controller.signal, logger: { warn() {} },
+    fetchImpl: async () => {
+      calls++; controller.abort();
+      return Response.json({ status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' }, output: [] });
+    } }), error => error.name === 'AbortError');
+  assert.equal(calls, 1);
+});
 
 test('temporary token throttling retries the same request and reserves only one member question', async () => {
   const waits = [], bodies = [], logs = []; let calls = 0;

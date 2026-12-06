@@ -176,6 +176,17 @@ An embedded assistant uses API billing. A Pro chat login alone does not supply
 the website's backend with an API credential. Use a key belonging to the API
 organization receiving the credits. The implementation defaults to GPT-6 Luna.
 
+Each model response allows 3,000 output tokens, including hidden reasoning.
+If OpenAI returns `incomplete` with reason `max_output_tokens`, the same step is
+retried once per question with a 6,000-token limit, retained for the remaining steps.
+Completed tool results are reused; truncated text and function calls are not replayed
+or executed. This recovery reserves no additional member question and shares the
+existing 60-second deadline and cancellation signal. Other incomplete/failed responses
+are not retried. The existing three-tool-lookup limit still permits a two-reference EV
+comparison; playful rankings are labeled separately from the verified betting data.
+Finish failures appear as `[Ask AI] Response did not finish` with status/reason,
+request ID, token limits/usage and whether recovery will run, without answer or prompt text.
+
 Provider failures appear in API service logs as `[Ask AI] OpenAI request failed`
 with the HTTP status, a recognized error code, request ID and validated provider
 rate-limit/reset headers when present. Raw provider

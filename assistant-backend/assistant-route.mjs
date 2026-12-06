@@ -34,6 +34,8 @@ Live player-prop tools support NBA, NHL, NFL, MLB, WNBA, NCAAF, NCAAB, soccer an
 ATGS, ATTD and home-run requests default to over 0.5 (to score). Only search these unders or both sides when the user explicitly asks for them.
 Game dates use America/New_York. Never label a slate stale just because the UTC update date is one day later. Use tool-provided game_status, starts_at and quote ages. When search_positive_ev returns rows, present those verified upcoming results. If none qualify, explain the returned skip reasons without inventing picks.
 For EV results name the player, line, side, betting book, offered odds, EV percentage, reference book and devig method. Default method worst means the minimum of power, multiplicative and additive. Fee-adjusted odds can differ from the displayed raw odds; say when fees were applied.
+For an EV comparison against two references, search each reference separately using the requested betting book and method. "Either" allows a selection that qualifies against at least one reference; combine duplicate selections and report which reference(s) qualify with their separate EVs. Do not average or invent an EV across references.
+Playful themes and fictional rankings are allowed after checking the real betting data. Clearly label the themed ranking as just for fun, separate from EV or an evidence-based prediction. Do not spend data lookups on fictional contest placements or let the theme prevent answering the supported odds question.
 Sportsbook and prediction-market feed codes include dk=DraftKings, fd=FanDuel, b365=bet365, nv=Novig, px=ProphetX, kal=Kalshi and poly=Polymarket. When the user asks what odds you see, or disputes a missing-price result for a named player, use get_prop_details to inspect prices_over_under and quote_timing for that player. A zero-match EV search or no_fresh_betting_price skip does not prove the quote is absent: it can be stale, undated or lack liquidity. Report the observed price and its freshness status; do not repeat the EV search as a substitute for reading the quote.
 Use search_recommendations for the published Recommendations build and rank_devig_results for the Devig Results page with date ranges. rank_devig_presets reads the older cheat-sheet presets and their named windows. Do not substitute one report for another. Recommendation results are a screened subset; an empty subset does not mean no positive-EV prices exist. Use get_prop_details for additional book quotes and hit-rate samples only when needed.
 Use search_biggest_moves for Movement, biggest moves, shortening or drifting prices. State the sport, window, side and reference used. Report fair probabilities/prices before and after, percentage-point change and capture time. These periodic captures are not live offers, EV estimates, official opening prices or proof of sharp money. Movement uses the page's multiplicative devig and matched references; the Live EV preset method selector applies only to live EV calculations. If the user asks whether a mover is still +EV, check search_positive_ev separately.
@@ -136,16 +138,30 @@ function retryDelay(response, attempt, now) {
   return retryAfterDelay(response, now) ?? 1000 * 2 ** attempt + Math.floor(Math.random() * 250);
 }
 
+const RESPONSE_TOKEN_LIMIT = 3000;
+const RECOVERY_TOKEN_LIMIT = 6000;
+
+function responseDiagnostics(result, response, reason, maxOutputTokens, retrying) {
+  const requestId = response.headers?.get('x-request-id');
+  const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
+  return {
+    status: ['completed', 'incomplete', 'failed'].includes(result?.status) ? result.status : 'unknown',
+    reason, request_id: /^[A-Za-z0-9_-]{1,128}$/.test(requestId || '') ? requestId : null,
+    max_output_tokens: maxOutputTokens, output_tokens: count(result?.usage?.output_tokens),
+    reasoning_tokens: count(result?.usage?.output_tokens_details?.reasoning_tokens), retrying,
+  };
+}
+
 export async function runAssistant({ messages, tools, apiKey, model, signal, fetchImpl = fetch, now = Date.now,
-  waitForRetry = waitForRetryDefault }) {
+  waitForRetry = waitForRetryDefault, logger = console }) {
   // Stable guidance precedes changing request context and tool results.
   let input = [{ role: 'developer', content: instructions }, ...messages,
     { role: 'developer', content: `Current request time: ${JSON.stringify(feedClock(now()))}` }];
-  let rateRetries = 0;
-  for (let round = 0; round < 4; round++) {
+  let rateRetries = 0, outputRetries = 0;
+  for (let round = 0; round < 4;) {
     signal?.throwIfAborted();
     const body = { model, input, tools: tools.definitions, store: false,
-      include: ['reasoning.encrypted_content'], max_output_tokens: 1200,
+      include: ['reasoning.encrypted_content'], max_output_tokens: outputRetries ? RECOVERY_TOKEN_LIMIT : RESPONSE_TOKEN_LIMIT,
       parallel_tool_calls: false, tool_choice: round === 3 ? 'none' : 'auto' };
     if (Buffer.byteLength(JSON.stringify(body)) > 60000) throw new AssistantError(400, 'This result is too large. Try a narrower question.');
     let response;
@@ -166,12 +182,30 @@ export async function runAssistant({ messages, tools, apiKey, model, signal, fet
       await waitForRetry(delay, undefined, { signal });
     }
     const result = await response.json();
-    if (!Array.isArray(result.output) || result.status === 'failed') throw new AssistantError(503, 'The assistant could not finish this answer. Try a narrower question.');
+    if (!Array.isArray(result?.output) || result.status === 'failed' || result.status === 'incomplete') {
+      const reason = result?.status === 'incomplete'
+        ? ['max_output_tokens', 'content_filter'].includes(result.incomplete_details?.reason) ? result.incomplete_details.reason : 'unknown_incomplete'
+        : result?.status === 'failed' ? 'failed' : 'invalid_output';
+      const retrying = reason === 'max_output_tokens' && outputRetries === 0;
+      logger.warn('[Ask AI] Response did not finish', responseDiagnostics(result, response, reason, body.max_output_tokens, retrying));
+      if (retrying) {
+        // Retry this model step once with more room for reasoning and the answer.
+        // Keep completed tool results; never execute or replay truncated calls/text.
+        outputRetries++;
+        continue;
+      }
+      throw new AssistantError(503, reason === 'max_output_tokens'
+        ? 'The AI reached its response limit before finishing. Please try again.'
+        : 'The AI returned an unfinished response. Please try again.');
+    }
     const calls = result.output.filter(item => item.type === 'function_call');
     if (!calls.length) {
       const answer = result.output.filter(item => item.type === 'message').flatMap(item => item.content || [])
         .map(part => part.type === 'output_text' ? part.text : part.type === 'refusal' ? part.refusal : '').filter(Boolean).join('\n');
-      if (!answer || result.status === 'incomplete') throw new AssistantError(503, 'The assistant could not finish this answer. Try a narrower question.');
+      if (!answer) {
+        logger.warn('[Ask AI] Response did not finish', responseDiagnostics(result, response, 'empty_answer', body.max_output_tokens, false));
+        throw new AssistantError(503, 'The AI returned no answer. Please try again.');
+      }
       return { answer, sources: tools.sources() };
     }
     if (calls.length !== 1 || round === 3) throw new AssistantError(503, 'This question needs too many lookups. Try asking about one sport or preset.');
@@ -181,6 +215,7 @@ export async function runAssistant({ messages, tools, apiKey, model, signal, fet
     try { output = await tools.call(call.name, JSON.parse(call.arguments)); }
     catch (_) { output = { error: 'Invalid tool arguments or unavailable data. Do not invent results.' }; }
     input.push({ type: 'function_call_output', call_id: call.call_id, output: JSON.stringify(output) });
+    round++;
   }
   throw new AssistantError(503, 'Please try a narrower question.');
 }
@@ -273,7 +308,7 @@ export function registerAssistantRoutes(app, {
         queryMovement: movement ? args => dataService.biggestMoves(args, access) : undefined,
       });
       const answer = await runAssistant({ messages, tools, apiKey: env.OPENAI_API_KEY,
-        model: env.OPENAI_MODEL || 'gpt-6-luna', signal, fetchImpl, waitForRetry, now });
+        model: env.OPENAI_MODEL || 'gpt-6-luna', signal, fetchImpl, waitForRetry, now, logger });
       if (!signal.aborted && !res.destroyed) res.json({ ...answer, ...allowance });
     } catch (error) {
       if (isRateError(error) && !error.fromCooldown) {

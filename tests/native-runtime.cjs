@@ -28,11 +28,12 @@ function setup({ packaged = false, hostname = 'localhost', apiBase = production 
       signIn: async provider => { calls.providers.push(provider); },
       openExternal: async url => { calls.external.push(url); },
     } },
-    location, calls, console, URLSearchParams,
+    location, calls, console, URL, URLSearchParams,
     localStorage: { getItem: () => null },
-    document: { querySelector: () => ({ style: {} }), querySelectorAll: () => [] },
+    document: { currentScript: {src: `https://${hostname}/shared.js`}, getElementById: () => null,
+      querySelector: () => ({ style: {} }), querySelectorAll: () => [] },
     supabase: { createClient: (_url, _key, options) => { calls.options = options; return client; } },
-    fetch: async () => ({ json: async () => ({ url: 'https://billing.example/session' }) }),
+    fetch: async () => ({ ok: true, json: async () => ({ url: 'https://billing.example/session' }) }),
   });
   vm.runInContext(environmentSource + navigationSource + auth, context);
   vm.runInContext('initPageData = () => { calls.init++; };', context);

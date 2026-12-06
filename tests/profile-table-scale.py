@@ -56,7 +56,7 @@ def check_page(browser, origin, metadata, expected, width, full=False):
     assert select.locator("option").evaluate_all("nodes => nodes.map(n => Number(n.value))") == page.evaluate("ODDS_TABLE_SCALES")
     assert save.is_disabled() and reset.is_disabled()
     assert page.evaluate("localStorage.getItem('odds-table-scale')") == "60"
-    assert "unless" in page.locator("#profile-table-scale-help").inner_text()
+    assert "Customize can override" in page.locator("#profile-table-scale-help").inner_text()
     select.scroll_into_view_if_needed()
     bounds = select.bounding_box()
     assert bounds["x"] >= 0 and bounds["x"] + bounds["width"] <= width + 1, bounds

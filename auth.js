@@ -4,6 +4,56 @@ let ENABLE_AUTH = true;
 let SAVE_DISCORD;
 let SB;
 
+const AUTH_RETURN_KEY = 'ev_auth_return_v1';
+const AUTH_RETURN_MAX_AGE = 30 * 60 * 1000;
+const AUTH_URL_FIELDS = ['access_token', 'refresh_token', 'provider_token', 'provider_refresh_token',
+	'token_type', 'expires_in', 'expires_at', 'code', 'sb_flow_id', 'error', 'error_code', 'error_description'];
+// Capture the callback before Supabase consumes its tokens and cleans the URL.
+const AUTH_RETURN_CALLBACK = (() => {
+	if (window.EV_APP_CONFIG?.packaged || !/^\/profile(?:\.html)?\/?$/.test(window.location?.pathname || '')) return false;
+	const query = new URLSearchParams(window.location.search);
+	const hash = new URLSearchParams(window.location.hash?.slice(1));
+	const failed = ['error', 'error_code', 'error_description'].some(key => query.has(key) || hash.has(key));
+	return !failed && (query.has('code') || hash.has('access_token'));
+})();
+
+function authReturnPath(value) {
+	if (typeof value !== 'string' || !value || value.length > 8192 || /[\\\u0000-\u001f\u007f]/.test(value)) return '';
+	try {
+		const url = new URL(value, window.location.origin);
+		if (!['http:', 'https:'].includes(url.protocol) || url.origin !== window.location.origin ||
+			url.username || url.password || url.pathname.startsWith('//')) return '';
+		for (const key of AUTH_URL_FIELDS) if (url.searchParams.has(key)) url.searchParams.delete(key);
+		const fragment = new URLSearchParams(url.hash.slice(1));
+		if (AUTH_URL_FIELDS.some(key => fragment.has(key))) url.hash = '';
+		return `${url.pathname}${url.search}${url.hash}`;
+	} catch (_) { return ''; }
+}
+
+function clearAuthReturn() {
+	try { sessionStorage.removeItem(AUTH_RETURN_KEY); } catch (_) {}
+}
+
+function rememberAuthReturn(returnTo) {
+	clearAuthReturn();
+	const path = authReturnPath(typeof returnTo === 'string' ? returnTo : window.location.href);
+	if (!path) return;
+	try { sessionStorage.setItem(AUTH_RETURN_KEY, JSON.stringify({ path, created: Date.now() })); } catch (_) {}
+}
+
+function finishAuthReturn(session) {
+	if (IS_PACKAGED_APP || !AUTH_RETURN_CALLBACK || !session?.user?.id) return false;
+	let saved;
+	try { saved = JSON.parse(sessionStorage.getItem(AUTH_RETURN_KEY)); } catch (_) {}
+	clearAuthReturn();
+	const age = Date.now() - saved?.created;
+	if (!Number.isFinite(saved?.created) || age < 0 || age > AUTH_RETURN_MAX_AGE) return false;
+	const path = authReturnPath(saved.path);
+	if (!path || path === authReturnPath(window.location.href)) return false;
+	window.location.replace(path);
+	return true;
+}
+
 function getSupabaseClientConfig() {
 	const config = {
 		url: 'https://nkdhryqpiulrepmphwmt.supabase.co',
@@ -412,39 +462,31 @@ async function preserveReferralBeforeSignIn() {
 	try { await (await loadReferralClient())?.beforeSignIn(); } catch (_) {}
 }
 
-async function loginWithGoogle() {
+async function loginWithProvider(provider, returnTo) {
 	await preserveReferralBeforeSignIn();
-	if (IS_PACKAGED_APP && window.EVNative) return window.EVNative.signIn('google');
-	const { data, error } = await SB.auth.signInWithOAuth({
-		provider: 'google',
-		options: {
-			redirectTo: window.location.origin+`/profile${HTML}`,
-			queryParams: { prompt: "select_account" }
-		}
-	});
-
-	if (error) {
-		console.error('Google OAuth error', error);
+	if (IS_PACKAGED_APP && window.EVNative) return window.EVNative.signIn(provider);
+	rememberAuthReturn(returnTo);
+	try {
+		const { error } = await SB.auth.signInWithOAuth({
+			provider,
+			options: {
+				redirectTo: window.location.origin + `/profile${HTML}`,
+				...(provider === 'google' ? { queryParams: { prompt: 'select_account' } } : {})
+			}
+		});
+		if (error) throw error;
+	} catch (error) {
+		clearAuthReturn();
+		console.error(`${provider} OAuth error`, error);
 	}
 }
 
-async function loginWithDiscord() {
-	await preserveReferralBeforeSignIn();
-	if (IS_PACKAGED_APP && window.EVNative) return window.EVNative.signIn('discord');
-	const { data, error } = await SB.auth.signInWithOAuth({
-		provider: 'discord',
-		options: {
-				//redirectTo: window.location.origin+ `/profile${HTML}?saveDiscord`
-				redirectTo: window.location.origin+`/profile${HTML}`
-		}
-	});
+async function loginWithGoogle(returnTo) {
+	return loginWithProvider('google', returnTo);
+}
 
-	console.log('SB URL:', SB.restUrl || SB.supabaseUrl);
-	console.log('Auth URL:', data.url);
-
-	if (error) {
-		console.error('Discord OAuth error', error);
-	}
+async function loginWithDiscord(returnTo) {
+	return loginWithProvider('discord', returnTo);
 }
 
 async function saveDiscordToProfile() {
@@ -551,6 +593,7 @@ async function handleSession() {
 	if (ENABLE_AUTH && session) {
 		// make sure row exists in profile; runs in the background, doesn't block content above
 		await upsertProfile(session);
+		if (finishAuthReturn(session)) return { redirected: true };
 		hydrateAfterProfileLoad();
 	}
 }

@@ -182,6 +182,20 @@ test('cache updates displayed ages and accepts newly valid future timestamps wit
   assert.equal(data.stats().ev_calculations, 2);
 });
 
+test('book aliases and feed codes share the same cached EV result without changing freshness or prices', async () => {
+  const source = store(), payload = feed();
+  payload.data[0].bookOdds.dk = '+240'; payload.updated.dk = iso(NOW - 60000);
+  source.publish('atgs', payload);
+  const data = createAssistantDataService({ ...source, now: () => NOW });
+  const named = await data.positiveEV({ ...options, betting_book:'draftkings' }, {tier:'sharp'});
+  const coded = await data.positiveEV({ ...options, betting_book:'dk' }, {tier:'sharp'});
+  assert.deepEqual(named, coded);
+  assert.equal(coded.rows[0].betting_book, 'dk');
+  assert.equal(coded.rows[0].odds, 240);
+  assert.equal(data.stats().ev_calculations, 1);
+  await assert.rejects(() => data.positiveEV({ ...options, betting_book:'typo' }, {tier:'sharp'}), /Unsupported betting book/);
+});
+
 test('snapshot indexes normalize numeric lines and decoded LRU stays within its budget', async () => {
   const source = store(); source.publish('atgs', feed()); source.publish('nhl', feed());
   const reader = createSnapshotReader({ ...source, maxEntries: 1, maxBytes: 20000 });

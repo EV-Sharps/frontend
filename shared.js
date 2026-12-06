@@ -402,7 +402,7 @@ function buildPagePicker() {
 		<div id="page-picker-tabs" role="group" aria-label="Page sections"></div>
 		<div class="pp-results-header"><strong id="page-picker-section"></strong><span id="page-picker-count" role="status" aria-live="polite"></span></div>
 		<div id="page-picker-grid"></div><div class="pp-footer" id="page-picker-reorder-help">Star pages to keep them in Favorites.</div>
-		<div class="pp-search-row"><div class="pp-search-wrap"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg><input id="page-picker-search" type="search" placeholder="Search pages or sports" aria-label="Search all pages" autocomplete="off" spellcheck="false"><button type="button" class="pp-search-clear" aria-label="Clear page search" hidden>&times;</button></div><button type="button" class="pp-reorder-toggle" aria-pressed="false" aria-controls="page-picker-grid" hidden>Reorder</button></div><span class="pp-reorder-status" role="status" aria-live="polite"></span>`;
+		<div class="pp-search-row"><div class="pp-search-wrap"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg><input id="page-picker-search" type="search" placeholder="Search pages" aria-label="Search all pages" autocomplete="off" spellcheck="false"><button type="button" class="pp-search-clear" aria-label="Clear page search" hidden>&times;</button></div><button type="button" class="pp-reorder-toggle" aria-pressed="false" aria-controls="page-picker-grid" hidden>Reorder</button></div><span class="pp-reorder-status" role="status" aria-live="polite"></span>`;
 	document.body.appendChild(panel);
 	const search = panel.querySelector("#page-picker-search");
 	const clear = panel.querySelector(".pp-search-clear");
@@ -474,7 +474,8 @@ function buildPagePicker() {
 		const viewport = window.visualViewport;
 		const width = viewport?.width || window.innerWidth;
 		const height = viewport?.height || window.innerHeight;
-		panel.classList.toggle("pp-tight", height < 500);
+		// Display Zoom can leave a phone with only 320 CSS pixels of width.
+		panel.classList.toggle("pp-tight", width <= 360 || height < 500);
 		const leftOffset = viewport?.offsetLeft || 0;
 		const topOffset = viewport?.offsetTop || 0;
 		const rect = btn.getBoundingClientRect();

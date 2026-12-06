@@ -96,7 +96,8 @@ function renderProfileAccount() {
 async function loadProfilePage() {
 	showProfileState('loading');
 	try {
-		await handleSession();
+		const result = await handleSession();
+		if (result?.redirected) return;
 		if (!ACCESS_TOKEN) { showProfileState('guest'); return; }
 		if (!CURR_USER || !CURR_SESSION) throw new Error('Profile unavailable');
 		renderProfileAccount();

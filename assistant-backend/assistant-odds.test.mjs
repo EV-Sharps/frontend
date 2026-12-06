@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
-import { effectivePrice, fairProbability, feedClock, feedTimestamp, searchPositiveEV } from './assistant-odds.mjs';
+import { effectivePrice, fairProbability, feedClock, feedTimestamp, searchPositiveEV, bettingBookCode } from './assistant-odds.mjs';
 import { createAssistantTools } from './assistant-tools.mjs';
 
 const now = Date.parse('2026-12-06T00:54:00Z');
@@ -139,5 +139,66 @@ test('market discovery reports an unavailable ATGS feed instead of declaring ATG
     assert.deepEqual(result.markets, ['sog']);
     assert.deepEqual(result.unavailable_datasets, ['atgs']);
     assert.equal((await tools.call('search_positive_ev', { sport: 'nhl', prop: 'atgs', reference_book: 'circa' })).isError, true);
+  } finally { await tools.close(); }
+});
+
+test('book names normalize before price filtering and unsupported books never masquerade as missing prices', () => {
+  for (const name of ['dk', 'draftkings', 'DraftKings', 'Draft Kings', 'draft_kings']) {
+    assert.equal(bettingBookCode(name), 'dk');
+    const result = searchPositiveEV(makeFeed(), { ...options, betting_book: name }, now);
+    assert.equal(result.filters.betting_book, 'dk');
+    assert.equal(result.rows[0].odds, 230);
+    assert.equal(result.rows[0].betting_book, 'dk');
+  }
+  for (const [name, code] of [['FanDuel','fd'], ['bet365','b365'], ['BetMGM','mgm'],
+    ['Novig','nv'], ['ProphetX','px'], ['Kalshi','kal'], ['Hard Rock','hr'], ['hr_az','hr_az']]) {
+    assert.equal(bettingBookCode(name), code);
+  }
+  assert.throws(() => searchPositiveEV(makeFeed(), { ...options, betting_book: 'typo' }, now), /Unsupported betting book/);
+});
+
+test('Mayfield and Nix screenshot prices qualify identically for DraftKings and dk against Circa Probit', () => {
+  const feed = makeFeed([
+    { ...row, player:'baker mayfield', prop:'attd', bookOdds:{circa:'+500/-670', dk:'650'} },
+    { ...row, player:'bo nix', prop:'attd', bookOdds:{circa:'+395/-500', dk:'450'} },
+  ]);
+  for (const name of ['dk','draftkings']) {
+    const result = searchPositiveEV(feed, { ...options, sport:'nfl', prop:'attd', side:'over', method:'probit', betting_book:name }, now);
+    assert.deepEqual(result.rows.map(r => [r.player,r.odds,r.ev_percent,r.fair_odds]), [
+      ['baker mayfield',650,10.63,578], ['bo nix',450,1.1,444],
+    ]);
+    assert.deepEqual(result.skipped, {});
+  }
+  feed.updated.dk = '2026-12-06T00:30:00Z';
+  assert.equal(searchPositiveEV(feed, { ...options, prop:'attd', betting_book:'draftkings' }, now).rows.length, 0,
+    'Resolving a book name must not bypass freshness');
+});
+
+test('MCP book aliases produce canonical search filters and source links, while unsupported names fail validation', async () => {
+  const requested = [];
+  const tools = await createAssistantTools({ tier:'sharp', site:'http://localhost:3000', now:() => now,
+    readOdds:async () => makeFeed(),
+    queryPositiveEV:async args => { requested.push(args); return searchPositiveEV(makeFeed(), args, now); },
+  });
+  try {
+    const result = await tools.call('search_positive_ev', { sport:'nhl', prop:'atgs', reference_book:'circa', betting_book:'draftkings' });
+    assert.equal(requested[0].betting_book, 'dk');
+    assert.equal(result.rows[0].betting_book, 'dk');
+    assert.equal(new URL(result.source.url).searchParams.get('book'), 'dk');
+    const invalid = await tools.call('search_positive_ev', { sport:'nhl', prop:'atgs', reference_book:'circa', betting_book:'typo' });
+    assert.equal(invalid.isError, true);
+    assert.equal(requested.length, 1, 'Invalid books never reach a feed search');
+  } finally { await tools.close(); }
+});
+
+test('price details return the actual DK quote with freshness even when it cannot qualify for a fresh EV search', async () => {
+  const feed = makeFeed();
+  feed.updated.dk = '2026-12-06T00:30:00Z';
+  const tools = await createAssistantTools({ tier:'sharp', now:() => now, readOdds:async () => feed });
+  try {
+    const result = await tools.call('get_prop_details', { sport:'nhl', prop:'atgs', player:'Test Player' });
+    assert.equal(result.rows[0].prices_over_under.dk, '+230');
+    assert.deepEqual(result.rows[0].quote_timing.dk, {updated_at:'2026-12-06T00:30:00.000Z',age_minutes:24,fresh:false});
+    assert.equal(result.rows[0].quote_timing.circa.fresh, true);
   } finally { await tools.close(); }
 });

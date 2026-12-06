@@ -4128,6 +4128,7 @@ header.page-picker-header #account-link { margin-inline-start: auto; }
 	#page-picker-panel .pp-footer { padding: 8px 12px 0; }
 }
 #page-picker-panel.pp-tight .pp-context,
+#page-picker-panel.pp-tight .pp-tier-note,
 #page-picker-panel.pp-tight .pp-footer { display: none; }
 #page-picker-panel.pp-tight .pp-heading { align-items: center; padding: 5px 10px 4px 12px; }
 #page-picker-panel.pp-tight .pp-heading strong { font-size: 14px; }

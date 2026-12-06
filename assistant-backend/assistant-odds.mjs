@@ -7,6 +7,19 @@ const partsAt = value => Object.fromEntries(eastern.formatToParts(new Date(value
 export const MAX_QUOTE_AGE_MINUTES = 10;
 const bettingBooks = new Set(['circa', 'pn', 'fd', 'dk', 'b365', 'espn', 'mgm', 'bol', 'fn', 'hr',
   'hr_az', 'hr_oh', 'bv', 'cz', 'fl', 'br', 'kambi', 're', 'kal', 'nv', 'px']);
+const bookAliases = Object.freeze({ draftkings: 'dk', fanduel: 'fd', bet365: 'b365', pinnacle: 'pn',
+  betmgm: 'mgm', betonline: 'bol', fanatics: 'fn', hardrock: 'hr', bovada: 'bv', caesars: 'cz',
+  fliff: 'fl', betrivers: 'br', rebet: 're', kalshi: 'kal', novig: 'nv', prophetx: 'px',
+  espnbet: 'espn', thescore: 'espn', thescorebet: 'espn' });
+export const BETTING_BOOK_NAMES = Object.freeze(['best', ...bettingBooks, ...Object.keys(bookAliases)]);
+
+export function bettingBookCode(value = 'best') {
+  const name = String(value).trim().toLowerCase();
+  const code = Object.hasOwn(bookAliases, name.replace(/[\s_-]+/g, ''))
+    ? bookAliases[name.replace(/[\s_-]+/g, '')] : name;
+  if (code !== 'best' && !bettingBooks.has(code)) throw new Error('Unsupported betting book; use a supported sportsbook code such as dk for DraftKings.');
+  return code;
+}
 
 export function easternDay(value) {
   const p = partsAt(value);
@@ -101,7 +114,7 @@ export function effectivePrice(odds, book, date) {
   return rate ? Math.floor(american(1 / (p + rate * p * (1 - p)))) : Number(odds);
 }
 
-function quoteTiming(feed, book, now) {
+export function quoteTiming(feed, book, now) {
   const ms = feedTimestamp(typeof feed.updated === 'object' ? feed.updated?.[book] : feed.updated);
   const age = ms === null ? null : (now - ms) / 60000;
   return { updated_at: ms === null ? null : new Date(ms).toISOString(),
@@ -111,6 +124,7 @@ function quoteTiming(feed, book, now) {
 
 export function searchPositiveEV(feed, args, now = Date.now()) {
   if (!Array.isArray(feed?.data)) throw new Error('Invalid odds feed');
+  args = { ...args, betting_book: bettingBookCode(args.betting_book) };
   const rows = [], skipped = {};
   const skip = reason => { skipped[reason] = (skipped[reason] || 0) + 1; };
   const reference = quoteTiming(feed, args.reference_book, now);

@@ -40,6 +40,14 @@ so a moneyline or spread is not presented as an over/under player prop.
 Game dates use America/New_York; a following-day UTC timestamp is not evidence
 that the slate is stale. Source timestamps are displayed in Eastern time.
 
+Betting-book inputs accept the supported feed codes and named aliases, including
+`draftkings` → `dk`, `fanduel` → `fd`, `novig` → `nv` and `prophetx` → `px`.
+Aliases are normalized before filtering, result caching and source-link creation;
+unsupported books are rejected instead of silently returning no matching prices.
+`get_prop_details` returns raw over/under quotes with each book's timestamp, age
+and freshness status. Use it for price follow-ups and disputed missing quotes:
+no qualifying EV result does not establish that the underlying quote is absent.
+
 ## Efficient build access
 
 `assistant-datasets.mjs` is the dataset allowlist used for discovery, routing and

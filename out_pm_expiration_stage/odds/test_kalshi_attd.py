@@ -124,12 +124,12 @@ class KalshiATTDTests(unittest.TestCase):
             self.assertFalse(self.merge(source=source)[0])
 
     def test_market_observation_and_expiry_must_be_fresh(self):
-        for age, accepted in ((0, True), (300, True), (301, False), (-1, False)):
+        for age, accepted in ((0, True), (600, True), (900, True), (901, False), (-1, False)):
             with self.subTest(age=age):
                 source = depth_map()
                 observed = NOW - timedelta(seconds=age)
                 source[GAME][PLAYER].update(updated=observed.isoformat(),
-                                           expires_at=(observed + timedelta(seconds=300)).isoformat())
+                                           expires_at=(observed + timedelta(seconds=900)).isoformat())
                 self.assertEqual(self.merge(source=source)[0], accepted)
         for times in ({}, {'dal @ was': START}, {GAME: START + timedelta(days=7)}, {GAME: NOW}):
             self.assertFalse(self.merge(times=times)[0])

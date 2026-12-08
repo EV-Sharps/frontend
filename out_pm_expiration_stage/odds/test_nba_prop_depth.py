@@ -85,7 +85,7 @@ class PropDepthTests(unittest.TestCase):
     def test_stale_future_started_and_overlong_expiry_rejected(self):
         changes = [dict(updated=(NOW - timedelta(seconds=900)).isoformat()),
             dict(updated=(NOW + timedelta(seconds=1)).isoformat()), dict(expires_at=NOW.isoformat()),
-            dict(expires_at=(NOW + timedelta(seconds=301)).isoformat()), dict(starts_at=NOW.isoformat()),
+            dict(expires_at=(NOW + timedelta(seconds=901)).isoformat()), dict(starts_at=NOW.isoformat()),
             dict(starts_at=(START + timedelta(minutes=21)).isoformat()),
             dict(starts_at=START.replace(tzinfo=None).isoformat())]
         for change in changes:

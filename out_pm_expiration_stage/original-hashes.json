@@ -27,5 +27,7 @@
   "api/main_depth_route.test.mjs": "807f2e921f6d119984697ad5cfe2f14eb24cb48a5dca25c2c361f2299cd24adf",
   "api/nba_prop_depth_route.test.mjs": "028df82d4c56f771db818fcbf23df331553770390593268106557b698fec8200",
   "api/sharp_money_route.test.mjs": "9d72f941d710776b35a5815b303b1ab2599f286f2cb69b916ae30689e1f0bad8",
-  "odds/test_kalshi_scorers.py": "c2699aa902607a3336d46b6e31095b5ee2824213c6a7a55104831d7de0cce430"
+  "odds/test_kalshi_scorers.py": "c2699aa902607a3336d46b6e31095b5ee2824213c6a7a55104831d7de0cce430",
+  "odds/test_scorer_depth.py": "82f0dc0251617891094c4b19761d44014d96b434444256925f6b101c071f319d",
+  "odds/test_kalshi_attd_integration.py": "60bfc8be918b5c007315746607a5d7ae40b4b0f033bda5efadaa0b95c4533aac"
 }

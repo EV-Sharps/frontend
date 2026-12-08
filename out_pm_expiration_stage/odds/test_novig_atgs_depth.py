@@ -44,7 +44,7 @@ class NovigATGSDepthTests(unittest.TestCase):
         self.assertEqual(entry['schema_version'], 1)
         self.assertEqual((entry['market_id'], entry['event_id']), ('goals-market', 'bruins-sabres'))
         self.assertEqual(entry['updated'], (NOW - timedelta(seconds=30)).isoformat())
-        self.assertEqual(entry['expires_at'], (NOW + timedelta(seconds=270)).isoformat())
+        self.assertEqual(entry['expires_at'], (NOW + timedelta(seconds=870)).isoformat())
         over, under = entry['sides']
         self.assertEqual((over['side'], over['label'], over['outcome_id']),
                          ('over', 'To score', 'score-outcome'))

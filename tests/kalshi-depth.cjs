@@ -147,8 +147,8 @@ test('previews and resting interest cap extreme bars using their displayed taker
   assert.match(resting, /\$297,000/);
 });
 
-test('Kalshi freshness independently expires at five minutes and never uses the Novig entry', () => {
-  for (const changes of [{updated: stamp(-300001), expires_at: stamp(1)}, {expires_at: stamp(0)}, {updated: stamp(1)}, {starts_at: stamp(0)}, {schema_version: 2}]) {
+test('Kalshi freshness independently expires at fifteen minutes and never uses the Novig entry', () => {
+  for (const changes of [{updated: stamp(-900001), expires_at: stamp(1)}, {expires_at: stamp(0)}, {updated: stamp(1)}, {starts_at: stamp(0)}, {schema_version: 2}]) {
     const f = fixture();
     Object.assign(f.entry, changes);
     assert.equal(inspect(f).available, false, JSON.stringify(changes));
@@ -186,7 +186,7 @@ test('merged Kalshi full depth replaces duplicate top quotes and reports its lev
 });
 
 test('empty, expired or invalid explicit Kalshi depth never revives the saved quote', () => {
-  for (const changes of [{expires_at: stamp(0)}, {schema_version: 2}, {updated: stamp(-300001)}]) {
+  for (const changes of [{expires_at: stamp(0)}, {schema_version: 2}, {updated: stamp(-900001)}]) {
     const f = fixture();
     Object.assign(f.entry, changes);
     assert.equal(merged(f).sides.over.levels.some(level => level.book === 'kal'), false);
@@ -211,4 +211,12 @@ test('ATGS Kalshi column uses the shared orderbook formatter and retains Novig i
   const html = fs.readFileSync(path.join(__dirname, '../atgs.html'), 'utf8');
   assert.match(html, /bookOdds_kal[^\n]*NovigDepth\.formatter\(evOddsFormatter, \{book: 'kal'\}\)/);
   assert.match(html, /bookOdds_nv[^\n]*NovigDepth\.formatter\(evOddsFormatter\)/);
+});
+
+test('fourteen-minute scorer depth remains available with its original timestamp',()=>{
+  const f=fixture();
+  Object.assign(f.entry,{updated:stamp(-840000),expires_at:stamp(60000)});
+  assert.equal(inspect(f).available,true);
+  Object.assign(f.entry,{updated:stamp(-900001),expires_at:stamp(1)});
+  assert.equal(inspect(f).available,false);
 });

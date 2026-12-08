@@ -3,6 +3,7 @@ import { datasetAccess, oddsDataset, marketCode, normalizeOddsFeed, HISTORY_SPOR
 import { searchPositiveEV, feedClock, feedTimestamp, MAX_QUOTE_AGE_MINUTES, bettingBookCode, referenceBookCode } from './assistant-odds.mjs';
 import { searchRecommendations, rankDevigResults } from './assistant-reports.mjs';
 import { movementOptions, biggestMoves } from './assistant-movement.mjs';
+import { historySearchOptions, searchMarketHistory, priceHistory } from './assistant-price-history.mjs';
 
 export function createAssistantDataService({ getEV, getSnapshotMetadata, movement, now = Date.now, cacheOptions = {} }) {
   const snapshots = createSnapshotReader({ getEV, getSnapshotMetadata, ...cacheOptions });
@@ -18,6 +19,19 @@ export function createAssistantDataService({ getEV, getSnapshotMetadata, movemen
   const readOdds = ({ sport, prop, tier, signal }) => read(oddsDataset(sport, prop), tier, signal);
   return {
     readOdds,
+    async searchMarketHistory(args, { tier, signal } = {}) {
+      if (!movement) throw new Error('Movement engine is not configured');
+      const options = historySearchOptions(movement, args);
+      const data = await read(`line_movement_${options.sport}`, tier, signal);
+      return searchMarketHistory(movement, data, args, now());
+    },
+    async priceHistory(args, { tier, signal } = {}) {
+      if (!movement) throw new Error('Movement engine is not configured');
+      const options = movement.movementQuery({ sport: args.sport, window: args.window ?? 'today', id: args.id, side: String(args.side) });
+      if (!options.id) throw new Error('A selection id is required');
+      const data = await read(`line_movement_${options.sport}`, tier, signal);
+      return priceHistory(movement, data, args, now());
+    },
     async biggestMoves(args, { tier, signal } = {}) {
       if (!movement) throw new Error('Movement engine is not configured');
       const options = movementOptions(movement, { ...args, prop: marketCode(args.prop, args.sport) });

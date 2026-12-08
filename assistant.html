@@ -6,7 +6,7 @@
   <title>Ask AI | +EV Sharps</title>
   <meta name="description" content="Ask questions about +EV Sharps odds, hit rates and historical devig presets.">
   <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="assistant.css?v=20261205.6">
+  <link rel="stylesheet" href="assistant.css?v=20261208.1">
   <link rel="icon" href="logos/icon2.png">
 </head>
 <body class="assistant-page">
@@ -26,6 +26,42 @@
     <div id="assistant-status" class="assistant-notice" role="status">Checking availability…</div>
     <a id="assistant-signin" class="assistant-signin" href="profile" hidden>Sign in to continue</a>
     <div id="assistant-messages" role="log" aria-live="polite" aria-relevant="additions" aria-label="Conversation"></div>
+    <details id="assistant-guide" class="assistant-presets assistant-guide">
+      <summary><span>What can I ask? <span class="assistant-preset-total">Questions &amp; coverage</span></span><span class="assistant-preset-chevron" aria-hidden="true"></span></summary>
+      <div class="assistant-guide-body">
+        <p class="assistant-guide-intro">Explore 16 research capabilities below. These examples are starting points: specify a sport, player or game, market, book and time range to narrow your question. Reading this guide uses no questions.</p>
+        <section aria-labelledby="assistant-guide-here">
+          <div class="assistant-guide-heading"><h2 id="assistant-guide-here">Ask on this page</h2><span>9 capabilities</span></div>
+          <p class="assistant-guide-note">Write your own question below, or use a Quick question shortcut. These capabilities are also included in the ChatGPT and Claude connector.</p>
+          <div class="assistant-guide-grid">
+            <article data-capability="search_props"><h3>Player props &amp; hit rates</h3><p>Find props by player, market, side and historical hit rate.</p><p class="assistant-guide-example"><span>Try asking</span>Which NBA points props have a last-10 hit rate of at least 70%? Include the line, side and sample size.</p></article>
+            <article data-capability="get_available_markets"><h3>Available markets</h3><p>See which player-prop markets and price sources have published data for a sport.</p><p class="assistant-guide-example"><span>Try asking</span>What NHL player-prop markets are available right now?</p></article>
+            <article data-capability="search_positive_ev"><h3>Current positive EV</h3><p>Compare offered player-prop odds with a reference book using your chosen devig method.</p><p class="assistant-guide-example"><span>Try asking</span>Show the top 5 DraftKings NHL shots-on-goal plays versus Pinnacle using probit. Check both sides and include EV.</p></article>
+            <article data-capability="get_prop_details"><h3>Player &amp; line details</h3><p>Look closer at a player's book quotes, lines and recorded hit-rate samples.</p><p class="assistant-guide-example"><span>Try asking</span>Show Connor McDavid's shots-on-goal lines, book prices and last-10 hit-rate samples.</p></article>
+            <article data-capability="search_biggest_moves"><h3>Biggest market moves</h3><p>Rank captured changes in fair probability by sport, market, direction or reference book.</p><p class="assistant-guide-example"><span>Try asking</span>Which NHL markets shortened the most over the last 6 hours? Use sportsbook consensus and show the capture times.</p></article>
+            <article data-capability="search_recommendations"><h3>Published recommendations</h3><p>Search the site's screened recommendations by sport, market, player or betting book.</p><p class="assistant-guide-example"><span>Try asking</span>Show the top 5 current NBA recommendations ranked by floor EV, with odds and reference books.</p></article>
+            <article data-capability="rank_devig_results"><h3>Devig Results</h3><p>Rank individual strategies by historical profit or ROI, with date, book, price-source and staking filters.</p><p class="assistant-guide-example"><span>Try asking</span>Rank NBA Devig Results by ROI: best-price strategy, probit, archived prices, flat 1u stakes and at least 100 settled bets.</p></article>
+            <article data-capability="rank_devig_presets"><h3>Cheat-sheet preset records</h3><p>Compare the older preset records over windows such as the season, last 7 days or last 30 days.</p><p class="assistant-guide-example"><span>Try asking</span>Which NHL closing presets made the most units over the last 30 days? Use best price, probit, flat 1u and at least 50 bets.</p></article>
+            <article data-capability="explain_site_terms"><h3>Understand the numbers</h3><p>Ask about EV, hit rates, devig, ROI, units, fees and historical staking methods.</p><p class="assistant-guide-example"><span>Try asking</span>Why isn't a 70% historical hit rate automatically a positive-EV bet?</p></article>
+          </div>
+          <div class="assistant-guide-coverage"><strong>Coverage</strong><p>Player props: NBA, NHL, NFL, MLB, WNBA, college football/basketball, soccer and World Cup, where published. Historical Devig Results and preset records: NBA, NHL and NFL. Movement also covers NFL preseason, college baseball and UFC.</p><p>For EV, choose Circa, Pinnacle, Novig, Kalshi, Polymarket or ProphetX as your reference, and worst, probit, multiplicative, additive or power as your devig method. Current EV searches require fresh quotes for upcoming games. Historical hit rates and returns describe past results.</p></div>
+        </section>
+        <section aria-labelledby="assistant-guide-connected">
+          <div class="assistant-guide-heading"><h2 id="assistant-guide-connected">More through ChatGPT or Claude</h2><span>7 additional capabilities</span></div>
+          <p class="assistant-guide-note">These capabilities belong to the Sharp-member connector once it is enabled and your account is connected. They are not available in this page's chat. <a href="assistant-connect.html">Manage your connection</a>.</p>
+          <div class="assistant-guide-grid">
+            <article data-capability="search_market_history"><h3>Find recorded market histories</h3><p>Discover player props and main markets with price captures from the current Eastern-time day.</p><p class="assistant-guide-example"><span>Example for your connected app</span>Which NBA spreads have recorded price history today? Show the games and lines.</p></article>
+            <article data-capability="get_price_history"><h3>Price-history charts</h3><p>Chart one selection's recorded odds over time, with up to four books and capture timestamps.</p><p class="assistant-guide-example"><span>Example for your connected app</span>Find an NBA spread with history today and chart the same side and line at DraftKings, FanDuel and Pinnacle.</p></article>
+            <article data-capability="search_main_markets"><h3>Moneylines, spreads &amp; totals</h3><p>Find upcoming main markets, including available alternate lines, team totals and period markets.</p><p class="assistant-guide-example"><span>Example for your connected app</span>Show upcoming NBA moneylines and the best fresh price for each side, with book names and timestamps.</p></article>
+            <article data-capability="compare_book_prices"><h3>Compare prices across books</h3><p>Compare one exact player prop or main-market selection, with raw odds, fee estimates and quote ages.</p><p class="assistant-guide-example"><span>Example for your connected app</span>Compare the home moneyline across books for the next upcoming NBA game. Show raw and fee-adjusted prices.</p></article>
+            <article data-capability="get_market_depth"><h3>Exchange depth &amp; liquidity</h3><p>Inspect Novig, Kalshi and ProphetX prices and available stakes before fees for a supported selection.</p><p class="assistant-guide-example"><span>Example for your connected app</span>Find an upcoming NBA moneyline with exchange depth. Show available stakes, quote times and expiry.</p></article>
+            <article data-capability="search_arbs_and_middles"><h3>Player-prop arbs &amp; middles</h3><p>Find opportunities using the site's fee and settlement calculations, including possible losses on middles.</p><p class="assistant-guide-example"><span>Example for your connected app</span>Find NBA player-prop middles for a $100 total budget, with worst-case return of at least -5%. Show stakes and outcome profits.</p></article>
+            <article data-capability="get_data_status"><h3>Data freshness &amp; coverage</h3><p>Inspect dataset publication times, book quote ages, missing feeds and configured refresh intervals.</p><p class="assistant-guide-example"><span>Example for your connected app</span>How fresh are the NBA odds feeds? Separate publication time from quote time and flag missing data.</p></article>
+          </div>
+          <div class="assistant-guide-coverage"><strong>Coverage</strong><p>Depth: NBA, NHL, NFL, MLB, WNBA and college football main markets; NBA points, rebounds, assists, threes and double-doubles; NHL anytime goals, NFL anytime touchdowns and MLB home runs. Arb/middle searches cover player props in NBA, NHL, NFL, MLB, WNBA and college football.</p><p>Price histories use periodic captures from today, not tick-by-tick or multi-day archives. Available markets depend on published feeds. Quote and depth snapshots can change before a fill; a refresh schedule does not confirm that a scraper is healthy.</p></div>
+        </section>
+      </div>
+    </details>
     <details id="assistant-intro" class="assistant-presets" open>
       <summary><span>Quick questions <span id="assistant-preset-total" class="assistant-preset-total"></span></span><span class="assistant-preset-chevron" aria-hidden="true"></span></summary>
       <div class="assistant-preset-browser">
@@ -56,7 +92,7 @@
       <textarea id="assistant-question" rows="3" maxlength="2500" placeholder="Ask about a player, a market or a devig preset…" disabled required></textarea>
       <div class="assistant-compose-actions"><span id="assistant-allowance"></span><button id="assistant-stop" type="button" hidden>Stop</button><button id="assistant-send" type="submit" disabled>Ask AI <span aria-hidden="true">↗</span></button></div>
     </form>
-    <p class="assistant-footnote">Answers use site data. Check source dates and prices. Your questions and relevant site data are sent to OpenAI.</p>
+    <p class="assistant-footnote">Answers use site data. Check source dates and prices. Your questions and relevant site data are sent to OpenAI. <a href="assistant-connect.html">Manage ChatGPT and Claude connections</a></p>
   </main>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="shared.js?v=20261205-assistant-beta"></script>

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <title>Connect EV Sharps</title>
+  <link rel="stylesheet" href="assistant-connect.css">
+</head>
+<body>
+  <main>
+    <a class="brand" href="/">+EV Sharps</a>
+    <p class="eyebrow">FOR SHARP MEMBERS</p>
+    <h1>Connect your research</h1>
+    <p>Ask ChatGPT or Claude questions using EV Sharps odds, movement and historical results.</p>
+    <p id="connect-status" role="status" aria-live="polite">Checking your connection…</p>
+    <a id="connect-signin" href="profile" hidden>Sign in to EV Sharps</a>
+    <section id="connect-consent" hidden aria-labelledby="connect-app">
+      <h2 id="connect-app"></h2>
+      <p>This app will be able to read odds, research and historical results available with your Sharp membership. It cannot place bets or change your account.</p>
+      <p>The app receives the results needed to answer your questions. Its privacy policy applies to that data.</p>
+      <p id="connect-scopes"></p>
+      <div class="actions"><button id="connect-approve" type="button">Allow connection</button><button id="connect-deny" type="button" class="secondary">Cancel</button></div>
+    </section>
+    <section id="connect-grants" hidden aria-labelledby="connect-grants-title">
+      <h2 id="connect-grants-title">Connected apps</h2>
+      <ul id="connect-grant-list"></ul>
+      <p>Disconnecting stops future token refreshes. Existing access may last up to five minutes. A membership change takes effect on the next request.</p>
+    </section>
+    <p class="footnote">Research only. Check source dates and current prices. Historical results do not predict future performance.</p>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="shared.js"></script>
+  <script src="auth.js"></script>
+  <script src="assistant-connect.js?v=20261208.1"></script>
+</body>
+</html>

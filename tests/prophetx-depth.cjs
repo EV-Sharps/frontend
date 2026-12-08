@@ -78,7 +78,7 @@ test('full depth replaces duplicate top quotes in combined prediction markets',(
 });
 
 test('invalid or expired explicit depth cannot revive top prices',()=>{
-  for(const changes of [{updated:stamp(-300001)},{updated:stamp(1)},{expires_at:stamp(0)},{starts_at:stamp(0)},{schema_version:2}]) {
+  for(const changes of [{updated:stamp(-900001)},{updated:stamp(1)},{expires_at:stamp(0)},{starts_at:stamp(0)},{schema_version:2}]) {
     const f=fixture(); Object.assign(f.entry,changes);
     assert.equal(inspect(f).available,false);
     assert.equal(merged(f).sides.over.levels.some(o=>o.book==='px'),false);
@@ -111,4 +111,12 @@ test('ATGS PX column uses shared formatter while retaining existing books',()=>{
   const html=fs.readFileSync(path.join(__dirname,'../atgs.html'),'utf8');
   assert.match(html,/bookOdds_px[^\n]*NovigDepth\.formatter\(evOddsFormatter, \{book: 'px'\}\)/);
   assert.match(html,/bookOdds_kal[^\n]*NovigDepth\.formatter\(evOddsFormatter, \{book: 'kal'\}\)/);
+});
+
+test('fourteen-minute scorer depth remains available with its original timestamp',()=>{
+  const f=fixture();
+  Object.assign(f.entry,{updated:stamp(-840000),expires_at:stamp(60000)});
+  assert.equal(inspect(f).available,true);
+  Object.assign(f.entry,{updated:stamp(-900001),expires_at:stamp(1)});
+  assert.equal(inspect(f).available,false);
 });

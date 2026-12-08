@@ -1,0 +1,71 @@
+..............F............F................................F........................................................................................................................................F.......................usage: - [-h] [--root ROOT] [--output OUTPUT] [--upload] [--silent] [--demo]
+-: error: Synthetic demo data cannot be uploaded
+.....Sharp Money: 0 selections; publication queued.
+Sharp Money: 0 selections; publication queued.
+.Sharp Money: 0 selections; publication queued.
+.Sharp Money: 0 selections; saved locally.
+.Sharp Money: 0 selections; publication queued.
+Sharp Money: 0 selections; publication queued.
+.........F.............
+======================================================================
+FAIL: test_opposite_buy_ladders_restore_resting_bids_without_double_counting (test_kalshi_atgs_depth.KalshiATGSDepthTests.test_opposite_buy_ladders_restore_resting_bids_without_double_counting)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\zhech\Documents\odds\test_kalshi_atgs_depth.py", line 64, in test_opposite_buy_ladders_restore_resting_bids_without_double_counting
+    self.assertEqual(entry['expires_at'], (NOW + timedelta(seconds=270)).isoformat())
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: '2026-10-28T22:14:30+00:00' != '2026-10-28T22:04:30+00:00'
+- 2026-10-28T22:14:30+00:00
+?               ^
++ 2026-10-28T22:04:30+00:00
+?               ^
+
+
+======================================================================
+FAIL: test_opposite_take_ladder_becomes_resting_interest_with_exact_money (test_novig_atgs_depth.NovigATGSDepthTests.test_opposite_take_ladder_becomes_resting_interest_with_exact_money)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\zhech\Documents\odds\test_novig_atgs_depth.py", line 47, in test_opposite_take_ladder_becomes_resting_interest_with_exact_money
+    self.assertEqual(entry['expires_at'], (NOW + timedelta(seconds=270)).isoformat())
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: '2026-10-27T22:14:30+00:00' != '2026-10-27T22:04:30+00:00'
+- 2026-10-27T22:14:30+00:00
+?               ^
++ 2026-10-27T22:04:30+00:00
+?               ^
+
+
+======================================================================
+FAIL: test_stale_future_started_and_overlong_expiry_rejected (test_nba_prop_depth.PropDepthTests.test_stale_future_started_and_overlong_expiry_rejected)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\zhech\Documents\odds\test_nba_prop_depth.py", line 94, in test_stale_future_started_and_overlong_expiry_rejected
+    self.assertEqual(depth.prepare_nba_prop_depth(payload(), sources={'kal': src['kal']}, now=NOW)[1]['data']['kal'], {})
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'bos @ ny': {'pts': {'test player': {'20.[613 chars]}}}}} != {}
+Diff is 2080 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_nfl_washington_alias_and_freshness (test_scorer_depth.NovigScorerDepthTests.test_nfl_washington_alias_and_freshness)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\zhech\Documents\odds\test_scorer_depth.py", line 65, in test_nfl_washington_alias_and_freshness
+    self.assertEqual(result, {})
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+AssertionError: {'was @ dal': {'david pastrnak': {'schema_[927 chars]}]}}} != {}
+Diff is 2740 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_stale_future_wrong_day_and_started_depth_never_supplies_prices (test_kalshi_attd_integration.KalshiATTDFallbackWriterTests.test_stale_future_wrong_day_and_started_depth_never_supplies_prices) (kwargs={'age': 301})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\zhech\Documents\odds\test_kalshi_attd_integration.py", line 179, in test_stale_future_wrong_day_and_started_depth_never_supplies_prices
+    self.assertEqual(depth, {})
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^
+AssertionError: {'was @ dal': {'test player': {'schema_ver[1128 chars]}]}}} != {}
+Diff is 3230 characters long. Set self.maxDiff to None to see it.
+
+----------------------------------------------------------------------
+Ran 252 tests in 1.583s
+
+FAILED (failures=5)

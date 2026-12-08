@@ -5,8 +5,8 @@
   const MIN_SIGNAL_STAKE_USD = 100;
   const PROVIDERS = {
     nv: {book: 'nv', name: 'Novig', field: 'novigDepth', maxAge: MAX_AGE_MS, maxLevels: 20, divisor: 100},
-    kal: {book: 'kal', name: 'Kalshi', field: 'kalshiDepth', maxAge: 5 * 60 * 1000, maxLevels: 100, divisor: 1},
-    px: {book: 'px', name: 'ProphetX', field: 'prophetxDepth', maxAge: 5 * 60 * 1000, maxLevels: 100}
+    kal: {book: 'kal', name: 'Kalshi', field: 'kalshiDepth', maxAge: MAX_AGE_MS, maxLevels: 100, divisor: 1},
+    px: {book: 'px', name: 'ProphetX', field: 'prophetxDepth', maxAge: MAX_AGE_MS, maxLevels: 100}
   };
   const providerFor = (options = {}) => {
     const book = options.book || options.exchange;

@@ -1,7 +1,7 @@
 /* Main-market depth is fetched on demand; the table carries only its availability. */
 (function (root) {
   'use strict';
-  const AGE = 300000, BOOKS = ['nv', 'kal', 'px'];
+  const AGE = 15 * 60 * 1000, BOOKS = ['nv', 'kal', 'px'];
   const NAMES = {nv: 'Novig', kal: 'Kalshi', px: 'ProphetX'};
   const SPORTS = ['nhl', 'nba', 'nfl', 'mlb', 'ncaaf', 'wnba'];
   const PROPS = ['ml', 'spread', 'total', 'away_total', 'home_total'];

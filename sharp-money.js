@@ -41,10 +41,10 @@
       && Array.isArray(row.offers);
   }
   function metricForOffer(row, offer, filters = {}, now = Date.now()) {
-    const age = Math.min(300, Number(filters.freshness || 300)) * 1000;
+    const age = Math.min(900, Number(filters.freshness || 900)) * 1000;
     if (!(age > 0) || !offer || typeof offer.book !== 'string' || REFERENCES.has(offer.book.toLowerCase()) || EXCHANGES.has(offer.book)
       || !priceValid(offer.odds) || !Array.isArray(offer.venues) || stamp(offer.updated) > now
-      || !(now - stamp(offer.updated) <= age) || !(stamp(offer.expiresAt) > now)
+      || !(now - stamp(offer.updated) <= Math.min(age, 300000)) || !(stamp(offer.expiresAt) > now)
       || !(stamp(offer.expiresAt) <= stamp(row.startsAt))) return null;
     const venues = [], seen = new Set();
     for (const venue of offer.venues) {

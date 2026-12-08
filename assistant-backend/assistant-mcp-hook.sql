@@ -1,0 +1,60 @@
+-- Review and run in a TEST Supabase project first. This file is not auto-applied.
+-- If an access-token hook is already configured, merge this logic into that hook.
+-- Keep dynamic OAuth client registration OFF; only register the reviewed clients.
+begin;
+
+create schema if not exists evsharps_connector;
+revoke all on schema evsharps_connector from public, anon, authenticated;
+create table if not exists evsharps_connector.clients (
+  client_id uuid primary key,
+  resource_url text not null check (resource_url ~ '^https://[^/?#]+/mcp$')
+);
+revoke all on evsharps_connector.clients from public, anon, authenticated;
+grant usage on schema evsharps_connector to supabase_auth_admin;
+grant select on evsharps_connector.clients to supabase_auth_admin;
+
+-- Deliberately do NOT grant this role to authenticator, anon or authenticated.
+-- A connector JWT cannot assume a database role through the Supabase Data API.
+do $$ begin
+  if not exists (select from pg_roles where rolname = 'evsharps_mcp') then
+    create role evsharps_mcp nologin noinherit;
+  end if;
+  if pg_has_role('authenticator', 'evsharps_mcp', 'MEMBER') then
+    raise exception 'evsharps_mcp must not be granted to authenticator';
+  end if;
+end $$;
+
+create or replace function public.evsharps_connector_access_token(event jsonb)
+returns jsonb language plpgsql stable set search_path = '' as $$
+declare
+  claims jsonb := event->'claims';
+  client text := coalesce(event->'claims'->>'client_id', event->>'client_id');
+  resource text;
+begin
+  if client is null then
+    if event->>'authentication_method' = 'oauth_provider/authorization_code' then
+      raise exception 'OAuth client identity is missing';
+    end if;
+    return event; -- Ordinary website/social sign-in and refresh remain unchanged.
+  end if;
+  select resource_url into resource from evsharps_connector.clients where client_id::text = client;
+  if resource is null then raise exception 'OAuth client is not registered for EV Sharps'; end if;
+  claims := claims || jsonb_build_object('aud', resource, 'role', 'evsharps_mcp',
+    'client_id', client, 'evsharps_mcp', true);
+  -- Required identity fields remain present; third-party clients do not need profile details.
+  claims := claims || jsonb_build_object('email', '', 'phone', '', 'user_metadata', '{}'::jsonb,
+    'app_metadata', '{}'::jsonb);
+  -- A revoked OAuth grant stops refresh; existing access tokens live at most five minutes.
+  claims := jsonb_set(claims, '{exp}', to_jsonb(least((claims->>'exp')::bigint, (claims->>'iat')::bigint + 300)));
+  return jsonb_set(event, '{claims}', claims);
+end;
+$$;
+revoke all on function public.evsharps_connector_access_token(jsonb) from public, anon, authenticated;
+grant execute on function public.evsharps_connector_access_token(jsonb) to supabase_auth_admin;
+commit;
+
+-- Add the real registered ChatGPT/Claude client UUIDs and exact deployed resource:
+-- insert into evsharps_connector.clients (client_id, resource_url) values
+--   ('<CHATGPT_CLIENT_UUID>', 'https://api-production-3a3b.up.railway.app/mcp'),
+--   ('<CLAUDE_CLIENT_UUID>', 'https://api-production-3a3b.up.railway.app/mcp');
+-- Then enable this function as the Custom Access Token Hook in Authentication > Hooks.

@@ -77,8 +77,9 @@ export function createSnapshotReader({ getEV, getSnapshotMetadata, decode = gunz
       const info = Object.freeze({ dataset: expected, version: metadata.version, published_at: metadata.publishedAt || metadata.version });
       Object.defineProperty(data, 'snapshot', { value: info, enumerable: false });
       // Budget conservatively for parsed objects and index references, not just gzip bytes.
-      const retainedBytes = kind === 'odds' ? Buffer.byteLength(JSON.stringify(data)) : decoded.byteLength;
-      const weight = retainedBytes * 4 + (kind === 'odds' ? data.data.length * 128 : 0);
+      const compact = kind === 'odds' || kind === 'research';
+      const retainedBytes = compact ? Buffer.byteLength(JSON.stringify(data)) : decoded.byteLength;
+      const weight = retainedBytes * 4 + (compact ? data.data.length * 128 : 0);
       const entry = { data, info, weight };
       if (old) remove(key);
       if (maxEntries && weight <= maxBytes) {

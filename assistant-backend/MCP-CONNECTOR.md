@@ -1,0 +1,260 @@
+# EV Sharps connector for ChatGPT and Claude
+
+The connector exposes sixteen read-only research tools through `POST /mcp`: the
+nine Ask AI tools, two market-history/chart tools, and five market research tools.
+Members connect their EV Sharps account once, then ask questions in
+their chosen app. ChatGPT's @ picker requires that the app has been connected;
+the website alone does not add an app to either platform's directory.
+
+Only `profiles.tier = 'sharp'` passes. There is no admin, localhost, Free or
+Analyst bypass. Membership is checked on every MCP request and again after
+waiting for a processing slot. A downgrade denies the next request; already
+returned results cannot be withdrawn from the user's conversation.
+
+## Source and runtime
+
+- `assistant-mcp.mjs`: stateless MCP HTTP endpoint, discovery, consent eligibility,
+  host/origin validation, 16 KB input limit, one message per request, three active
+  requests and twelve queued requests per process. Parallel tool calls are
+  supported, with 120 authenticated requests/minute/member and a 60-second deadline.
+- `assistant-mcp-auth.mjs`: JWKS verification (ES256/RS256), exact issuer and single
+  resource audience, expiration, registered client, connector purpose and role.
+  It also rejects OAuth connector tokens at the other Express endpoints.
+- `assistant-tools.mjs`: shared registration of the existing tools; website chat
+  still wraps these in an in-memory MCP client. Odds calculations and output
+  formats are unchanged. Remote tools add titles, OAuth metadata and guidance.
+- `assistant-connect.html`, `.css`, `.js`: account sign-in, explicit consent,
+  requested identity scopes, and disconnect controls using Supabase's OAuth API.
+- `assistant-mcp-hook.sql`: manually reviewed Supabase token isolation setup.
+- `assistant-price-history.mjs`: selection discovery and raw prices from the
+  existing Movement snapshots, including main markets.
+- `assistant-price-chart.mjs`: bounded PNG rendering using `@resvg/resvg-js` and
+  a bundled Noto Sans font. No browser, external chart service or public chart URL.
+  The font is distributed unchanged with its SIL Open Font License in `assets/`.
+
+## Price-history tools
+
+`search_market_history` finds player props or main markets by sport, game, market
+and search text. Use `scope: "main"` for moneylines, spreads, totals, team totals
+and captured period markets; `scope: "player_props"` restricts results to players.
+It returns stable selection IDs, side labels and the correct spread line for
+each side. Distinct events, alternate lines and periods remain separate.
+
+`get_price_history` accepts an ID and a required side index from that search. It
+returns timestamped raw American prices, per-book first/last summaries, source
+links and, by default, a PNG chart in the MCP image content. Clients that consume
+structured results can also draw their own chart. Choose up to four book codes;
+`scale: "american"` labels odds on a continuous probability-scaled axis, while
+`scale: "probability"` labels raw implied probabilities. These are not devigged
+fair values. All prices are before fees.
+
+Example tool calls (use an actual returned ID, not this placeholder):
+
+```json
+{"name":"search_market_history","arguments":{"sport":"nba","scope":"main","market":"spread","search":"boston","window":"today"}}
+{"name":"get_price_history","arguments":{"sport":"nba","id":"<returned 24-character id>","side":1,"books":["dk","fd"],"window":"today","include_chart":true}}
+```
+
+The chart covers the complete chosen window. The structured prices have up to
+60 points per page; use `next_offset` with `include_chart: false` for more data.
+Chart output is bounded to 1120×640 pixels, four books, at most 1002 observations
+and 512 KiB of PNG data. Text output is limited to 32 KiB for this tool. The API
+queue and per-member rate limit also cover rendering. If rendering fails, the
+prices remain available and the result explicitly reports that no chart was made.
+
+These histories use the current Eastern-time day, with 1h/3h/6h/12h/today windows.
+They are periodic captures, typically every 30 minutes, rather than continuous
+ticks or arbitrary multi-day archives. A late-day event's prior-day prices are
+not substituted after midnight. Stale and started-event histories are labeled
+and remain available for historical inspection. Missing quotes break the chart
+line; carried window-start values retain their original observation time and
+use open markers. Main spread signs follow the selected team, and soccer
+three-way moneylines preserve the draw and home indices.
+
+The original website chat continues using its existing nine tools. These two
+tools are registered by the remote connector when the Movement engine is wired.
+
+The connector does not call OpenAI, spend the website question allowance, place
+bets or write betting/account data. Query results and source links are returned
+to the connected app. ChatGPT/Claude may retain those results under their own
+terms. No personal profile fields are included in tool results.
+
+## Current market research tools
+
+All five tools require Sharp membership, accept one sport per call, and read
+published snapshots. They do not place bets, refresh scrapers or call the model API.
+The website chat retains its existing nine tools.
+
+| Tool | Returns |
+| --- | --- |
+| `search_main_markets` | Upcoming moneylines, spreads, totals, team/period totals and alternate lines, with selection IDs, event starts, quote times and best eligible price per outcome. |
+| `compare_book_prices` | An exact main-market or player-prop selection across books, with raw odds, site fee-adjusted estimates, quote freshness and reported/unknown liquidity. |
+| `get_market_depth` | Timestamped Novig, Kalshi and ProphetX ladders, with expiry, truncation and available stake before fees. Default `takeable` mode uses resting orders on the opposite outcome; `resting` mode reports pending bids. |
+| `search_arbs_and_middles` | The existing site's player-prop engine results, including fee/settlement assumptions, cash allocation, possible outcomes and worst-case profit. Middles can have negative worst-case profit. |
+| `get_data_status` | Dataset publication versions/ages, book quote timestamps, missing/empty coverage and the configured sport refresh interval when available. |
+
+Main-market sport codes match Movement's allowlist. Actual availability depends
+on published feeds. Soccer/Cup moneylines explicitly use away/draw/home; absent
+draw slots are never reinterpreted as two-way prices. Search uses the away
+handicap for spreads. Comparison takes the requested side's handicap; depth
+always takes the away handicap. Moneyline depth uses the feed's `0.5` key.
+Selection IDs from this search are not interchangeable with Movement history IDs.
+
+Depth supports NBA/NHL/NFL/MLB/WNBA/NCAAF full-game `ml`, `spread`, `total`,
+`away_total`, `home_total`; NBA `pts`, `reb`, `ast`, `3ptm`, `dd`; NHL `atgs`,
+NFL `attd`, and MLB `hr`. It requires the exact `starts_at` from a selection.
+Unsupported coverage is returned explicitly. Quotes/depth can disappear before
+a fill; reported amounts are snapshots, not execution guarantees.
+
+Arb/middle coverage is player props in NBA/NHL/NFL/MLB/WNBA/NCAAF. It reuses
+`arb.mjs` without adding main-market settlement rules. Default exchange liquidity
+is `verified`; `liquidity: "any"` includes unknown limits with their labels.
+`amount` is total USD cash budget; `min_profit` is minimum worst-case return percent,
+defaulting to 0 for arbs and -10 for middles/all. Up to eight plays are returned.
+
+```json
+{"name":"search_main_markets","arguments":{"sport":"nba","market":"spread","limit":10}}
+{"name":"compare_book_prices","arguments":{"sport":"nba","scope":"main","game":"bos @ ny","market":"spread","side":"home","line":3.5}}
+{"name":"get_market_depth","arguments":{"sport":"nba","scope":"main","game":"bos @ ny","market":"spread","line":-3.5,"starts_at":"<returned ISO timestamp>","books":["nv","kal","px"]}}
+{"name":"search_arbs_and_middles","arguments":{"sport":"nba","type":"middle","amount":100,"min_profit":-5}}
+{"name":"get_data_status","arguments":{"sport":"nba","category":"all"}}
+```
+
+`assistant-market-services.mjs` composes the API's existing arb and depth engines;
+`assistant-market-data.mjs`, `assistant-market-prices.mjs` and
+`assistant-market-depth.mjs` validate and adapt the results. Only named exports
+were added to the three depth route modules; their HTTP behavior is unchanged.
+`integrate.py` includes these exports and the API composition wiring.
+
+Research snapshots discard chart/log histories and use a separate bounded
+64 MiB estimated cache (maximum 16 entries), sharing concurrent loads. Freshness
+is rechecked on every call. Exact dataset metadata rejects free/wrong fallback
+feeds. Depth is bounded by the existing parser and is not retained in a new cache.
+Status inspects book timestamps for odds feeds; movement/depth status reports
+publication metadata only. A refresh interval describes configuration, not
+scraper health or a guaranteed next update. Each new tool's text result is capped
+at 48 KB; searches paginate and depth caps each side at 20 levels per exchange.
+
+Run `npm run test:markets` against the adjacent API checkout for real-engine
+integration checks, including side orientation, conflicting quotes, fees, expiry,
+middle losses, cache bounds, dataset identity and Sharp-before-storage checks.
+
+## OAuth setup (test project first)
+
+Use Supabase's OAuth 2.1 server with authorization code + PKCE S256. The existing
+website login remains the user's sign-in method; do not ask users to paste login
+JWTs, API keys, service credentials or browser cookies into an app.
+
+1. Enable **Authentication > OAuth Server**. Keep dynamic client registration
+   **off**. Set its Authorization Path to `/assistant-connect.html`, on the
+   existing configured Site URL. Deploy that static page and its assets there.
+2. Use an asymmetric Supabase signing key (ES256 or RS256). Test key migration
+   separately if the existing project still signs with HS256. Do not delete or
+   invalidate existing website sessions to install this feature.
+3. Register separate OAuth clients for ChatGPT and Claude. Copy the exact callback
+   URLs supplied by each app's current configuration interface. No wildcards or
+   user-supplied redirect URLs. Require PKCE; choose the supported authentication
+   method for that client (public/none with PKCE if supported, otherwise a
+   confidential client with its secret stored only in the platform settings).
+   Request only `openid`. Supabase does not currently support arbitrary custom
+   OAuth scopes; read-only permission is enforced by this dedicated resource.
+4. Review and run `assistant-mcp-hook.sql` in the test project. Add both real client
+   UUIDs to `evsharps_connector.clients` with the **exact** public `/mcp` URL.
+   Enable `public.evsharps_connector_access_token` as the Custom Access Token Hook.
+   If another hook already exists, merge this logic instead of replacing it.
+   This hook intentionally denies unregistered OAuth clients. Review any existing
+   OAuth integrations before enabling it; regular website/social sign-ins are
+   passed through unchanged.
+5. The hook sets the connector audience and a dedicated `evsharps_mcp` role that
+   is **not granted to `authenticator`**. Connector JWTs must not gain database,
+   storage or normal website account privileges. Do not grant this role to
+   other roles or add it to authenticated RLS policies. The API checks the hook
+   marker/role/audience, so a missing hook fails closed.
+6. Set API variables from `.env.example`: `ASSISTANT_MCP_URL`, matching
+   `ASSISTANT_MCP_CLIENT_IDS`, and existing `SUPABASE_URL`/`SUPABASE_SECRET`.
+   Keep `ASSISTANT_MCP_ENABLED=false` until the configuration is ready. The
+   service credential stays exclusively on the backend. `ASSISTANT_ENABLED`,
+   `OPENAI_API_KEY` and the website quota file are not required by this connector.
+7. Set `ASSISTANT_MCP_ENABLED=true` in the test API. Public endpoint example:
+   `https://api-production-3a3b.up.railway.app/mcp`. Its host must match the inbound
+   HTTP Host header. Configure the reverse proxy accordingly. Do not enable a
+   public localhost bypass for debugging.
+
+Protected-resource metadata is served at both
+`/.well-known/oauth-protected-resource/mcp` and
+`/.well-known/oauth-protected-resource`. Unauthorized requests advertise its URL
+in `WWW-Authenticate`. Issuer: `${SUPABASE_URL}/auth/v1`; authorization-server
+discovery: `${SUPABASE_URL}/.well-known/oauth-authorization-server/auth/v1`.
+Only Bearer headers are accepted; tokens in query parameters are not supported.
+
+## Install and validate
+
+From `frontend/assistant-backend`, run `npm ci` and `npm test` using Node 20.19+
+(Node 24 is used locally). Run `npm run test:movement` for the real Movement
+adapter. The MCP tests use real signed JWTs, a loopback Express server and the
+official MCP client. They do not call production Supabase or read member data.
+Run `npm run test:history` for price-history/PNG tests against the adjacent API's
+real Movement engine. The renderer dependency includes native packages for
+Windows and Linux (including Alpine/musl); do not omit optional dependencies in
+the production install. `integrate.py` copies both renderer modules and font assets.
+
+`python integrate.py ../../api` previews API registration/dependency changes
+(adjust the path to the API checkout). `--apply` copies runtime modules, but
+deliberately refuses to overwrite differing existing copies: review the diff and
+synchronize those copies first. Run `npm install` in the API after updating its
+package manifest. Never copy a backend `.env` into the static frontend.
+
+Before enabling production, complete a hosted test with a dedicated test member:
+
+- Complete real ChatGPT and Claude authorization, consent, PKCE code exchange,
+  refresh and reconnect. Check the provider-issued audience/role/expiry claims
+  without logging the token. Confirm both use only the registered callback URLs.
+- Ask for props, EV, Movement and historical results. Compare timestamps, source
+  links and values against Ask AI. Try invalid/unsupported input and empty feeds.
+- Search a main-market spread and a player prop, then request their price charts.
+  Check image delivery in both hosts, raw prices against Movement, gaps, correct
+  team sides and pagination. An image may be presented differently by each host.
+- Free/Analyst must fail; change Sharp to Analyst while connected and verify the
+  next request is denied. Ordinary website access/refresh tokens and tokens for
+  another resource/client must fail at `/mcp`.
+- With a connector token, normal API account routes and Supabase protected
+  profile updates, RPCs, storage writes and Auth account updates must fail. This
+  is a required hosted isolation check, not covered by the local fake Supabase.
+  Use a disposable test account. Check regular website login and account actions
+  still work with the website token.
+- Disconnect at `/assistant-connect.html`. Supabase revokes the OAuth grant and
+  refresh sessions. The hook caps access JWTs at five minutes (plus small clock
+  tolerance); those already issued can remain valid until expiry. Token refresh
+  handling and this behavior need validation with the actual hosted provider.
+- Confirm login's return to the consent page, expired requests, denial and
+  account switching. Verify the website's existing consent-free login behavior.
+
+The request limiter and queue are per process. Add an edge/distributed rate limit
+before scaling API replicas or an open public launch. The data service uses its
+existing bounded caches; each MCP request gets fresh tool/server state and is
+closed on completion, cancellation or deadline. Diagnostic logging is opt-in
+and contains only status, elapsed milliseconds and queue counts.
+
+## Rollout and directories
+
+Deploy the static consent page, backend runtime/dependencies and reviewed
+Supabase configuration together. No production deployment or SQL execution is
+performed by the local integration script. Start with a small Sharp-member test.
+
+For initial testing, use a custom connector in each platform with the HTTPS MCP
+URL and the registered OAuth client settings. A public ChatGPT/Claude listing
+requires each platform's submission and review, domain ownership, working OAuth,
+privacy/support details, accurate descriptions and example queries. Platform and
+workspace availability can vary. Existing Sharp membership is the access gate;
+public directory publication is a separate step, not implied by this code.
+
+Rollback: set `ASSISTANT_MCP_ENABLED=false` to stop access, disable/revoke the
+registered OAuth clients and keep the website-token guard deployed. Do not simply
+remove the token hook while allowing those clients to issue fresh credentials.
+The existing website assistant can remain enabled independently.
+
+References: [OpenAI authentication](https://developers.openai.com/plugins/build/auth),
+[OpenAI submission](https://developers.openai.com/plugins/deploy/submission),
+[Claude custom connectors](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp),
+[Supabase OAuth setup](https://supabase.com/docs/guides/auth/oauth-server/getting-started),
+[Supabase token security](https://supabase.com/docs/guides/auth/oauth-server/token-security).

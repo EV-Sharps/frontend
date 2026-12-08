@@ -59,14 +59,14 @@ test('refuses unsupported periods, blurred rows, bad dates, absent starts and ki
   assert.equal(h.depth.identity(f.row,{times:{}}),null);
   assert.equal(h.depth.identity(f.row,f.payload,{now:Date.parse(f.result.start)}),null);
 });
-test('inspection is lazy and manifests enforce at most five-minute freshness',async()=>{
+test('inspection is lazy and manifests enforce at most fifteen-minute freshness',async()=>{
   const h=harness(),f=fixture();assert.equal(h.depth.inspect(f.row,f.payload,'nv').status,'idle');assert.equal(h.requests.length,0);
-  for(const age of [300000,300001,-1000]) {
+  for(const age of [900000,900001,-1000]) {
     const changed=clone(f.payload),marker=changed.mainDepthAvailable[f.row.game].spread['-1.5'].nv;
     marker.updated=stamp(-age);marker.expires_at=stamp(100000);
     assert.equal(h.depth.inspect(f.row,changed,'nv').loadable,false);
   }
-  f.payload.mainDepthAvailable[f.row.game].spread['-1.5'].nv.expires_at=stamp(300000);
+  f.payload.mainDepthAvailable[f.row.game].spread['-1.5'].nv.expires_at=stamp(900000);
   assert.equal(h.depth.inspect(f.row,f.payload,'nv').loadable,false);
 });
 test('available stakes come only from opposite resting orders; duplicate rows never sum twice',async()=>{
@@ -99,7 +99,7 @@ test('scope mismatch, schema mismatch and stale responses are never cached',asyn
     const h=harness(),f=fixture(),p=h.depth.load(f.row,f.payload,'nv');await Promise.resolve();h.respond(0,{...f.result,...changes});
     assert.equal((await p).available,false);assert.equal(h.depth.inspect(f.row,f.payload,'nv').status,'error');
   }
-  const h=harness(),f=fixture();f.result.entry.updated=stamp(-300000);
+  const h=harness(),f=fixture();f.result.entry.updated=stamp(-900000);
   assert.equal((await loaded(h,f)).available,false);
 });
 test('cached depth expires even without a new table response',async()=>{
@@ -151,4 +151,15 @@ test('render escapes labels and reports truncated levels',async()=>{
 });
 test('does not mutate live feed or add fetched orders to rows',async()=>{
   const h=harness(),f=fixture(),before=JSON.stringify(f.payload);await loaded(h,f);h.depth.collect(f.row,f.payload);assert.equal(JSON.stringify(f.payload),before);
+});
+
+test('all exchanges keep fourteen-minute depth through the original fifteen-minute expiry',async()=>{
+  for(const book of ['nv','kal','px']) {
+    const h=harness(),f=fixture(), marker=f.payload.mainDepthAvailable[f.row.game][f.row.prop][f.result.line][book];
+    Object.assign(marker,{updated:stamp(-840000),expires_at:stamp(60000)});
+    Object.assign(f.result.entry,marker);
+    assert.equal((await loaded(h,f,book)).available,true);
+    assert.equal(h.depth.inspect(f.row,f.payload,book,{now:NOW+59999}).available,true);
+    assert.equal(h.depth.inspect(f.row,f.payload,book,{now:NOW+60000}).available,false);
+  }
 });

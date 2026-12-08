@@ -6,6 +6,18 @@ then calls the OpenAI Responses API. An MCP client and server communicate inside
 the API process using the official SDK. No public MCP endpoint or extra host is
 needed for this website chat.
 
+The separate Sharp-only ChatGPT/Claude connector is implemented behind
+`ASSISTANT_MCP_ENABLED=false`. See [MCP-CONNECTOR.md](MCP-CONNECTOR.md) for its
+OAuth setup, membership checks, local validation and deployment steps. It shares
+these data tools without calling the website chat route or OpenAI API.
+The connector also adds `search_market_history` and `get_price_history`, including
+PNG price charts for player props and main markets. These use the current day's
+periodic Movement captures, preserve missing prices and retain Sharp-only access.
+Its five additional tools search main markets, compare exact selection prices,
+read exchange depth, search player-prop arbs/middles using the site's engine, and
+report data freshness/coverage. The remote connector now exposes sixteen tools;
+see MCP-CONNECTOR.md for supported markets, arguments and snapshot limitations.
+
 Nine read-only tools search player props for NBA, NHL, NFL, MLB, WNBA, college
 football/basketball, soccer and the World Cup, fetch selection details,
 calculate positive EV against Circa, Pinnacle, Novig, Kalshi, Polymarket or ProphetX, discover markets, search the
@@ -268,3 +280,5 @@ only links returned by the server's tools are displayed as sources.
   engine to check ranking parity, filters, freshness, shared cache behavior,
   MCP calls and the chat route. Run it when changing movement integration.
 - No paid model call is made by these tests.
+- `npm run test:markets` checks the five remote market tools against the adjacent
+  API's arb and depth engines, including freshness, fees, side identity and access.

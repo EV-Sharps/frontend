@@ -5,6 +5,7 @@ import { marketCode, oddsDataset, feedClock, gameTiming, searchPositiveEV, betti
   referenceBookCode, REFERENCE_BOOK_NAMES, REFERENCE_BOOK_LABELS, quoteTiming } from './assistant-odds.mjs';
 import { ODDS_SPORTS, HISTORY_SPORTS, MOVEMENT_SPORTS, MOVEMENT_WINDOWS, DATASETS, oddsDatasets } from './assistant-datasets.mjs';
 import { selectOddsRows } from './assistant-cache.mjs';
+import { registerMarketTools } from './assistant-market-tools.mjs';
 
 const number = value => value == null || typeof value === 'boolean' || String(value).trim() === ''
   ? null : Number.isFinite(Number(value)) ? Number(value) : null;
@@ -60,9 +61,14 @@ export function rankPresets(records, options) {
   return { total_matches: result.length, rows: result.slice(0, limit) };
 }
 
-export async function createAssistantTools({ readOdds, readPresets, queryPositiveEV, queryRecommendations, queryDevigResults, queryMovement,
-  tier, site = 'https://evsharps.com', signal, now = Date.now }) {
-  const server = new McpServer({ name: 'evsharps-research', version: '0.1.0' });
+export function createAssistantMcpServer({ readOdds, readPresets, queryPositiveEV, queryRecommendations, queryDevigResults, queryMovement,
+  queryMarketHistory, queryPriceHistory, marketServices,
+  tier, site = 'https://evsharps.com', signal, now = Date.now, remote = false }) {
+  const server = new McpServer({ name: 'evsharps-research', version: '0.1.0' }, remote ? {
+    instructions: 'Use the tools for EV Sharps data. Cite returned source URLs and timestamps. '
+      + 'Distinguish current odds from historical performance. Never invent missing prices, results or probabilities. '
+      + 'Historical returns do not predict future results. Tools only read data and cannot place bets or change accounts.',
+  } : undefined);
   const feeds = new Map();
   const loadFeed = async (sport, prop) => {
     const dataset = oddsDataset(sport, prop);
@@ -79,14 +85,17 @@ export async function createAssistantTools({ readOdds, readPresets, queryPositiv
     sources.set(item.url, item);
     return item;
   };
-  function tool(name, description, schema, run) {
-    server.registerTool(name, { description, inputSchema: schema, annotations: readOnly }, async args => {
+  function tool(name, description, schema, run, { multimodal = false, maxTextBytes = 20000 } = {}) {
+    server.registerTool(name, { description, inputSchema: schema, annotations: readOnly,
+      ...(remote ? { title: name.split('_').map(word => word[0].toUpperCase() + word.slice(1)).join(' '),
+        _meta: { securitySchemes: [{ type: 'oauth2', scopes: [] }] } } : {}) }, async args => {
       try {
         signal?.throwIfAborted();
-        const data = await run(args);
+        const result = await run(args);
+        const data = multimodal ? result.data : result;
         const text = JSON.stringify(data);
-        if (Buffer.byteLength(text) > 20000) throw new Error('Tool result is too large');
-        return { content: [{ type: 'text', text }], structuredContent: data };
+        if (Buffer.byteLength(text) > maxTextBytes) throw new Error('Tool result is too large');
+        return { content: [{ type: 'text', text }, ...(multimodal ? result.content : [])], structuredContent: data };
       } catch (_) {
         return { isError: true, content: [{ type: 'text', text: 'This dataset is temporarily unavailable. Do not invent results; ask the user to try again.' }] };
       }
@@ -236,6 +245,53 @@ export async function createAssistantTools({ readOdds, readPresets, queryPositiv
     prices: 'Opening and closing presets use different recorded prices. Do not substitute one when the other is missing.',
     source: source('Site guide', 'faq', null),
   }));
+  if (queryMarketHistory) tool('search_market_history', 'Find captured price histories for player props OR main game markets: moneylines (ml), spreads, totals, team totals and period markets when recorded. scope=main excludes player props; scope=player_props excludes main markets. Search by player/team/game and optional exact market code. Returns selection ids, side_labels and lines_by_side for get_price_history. Main spread lines are stored from the away perspective; use lines_by_side for the chosen team. Soccer moneylines may have three outcomes including a draw. Histories cover the current Eastern-time day only, with periodic captures; started/stale and one-sided histories remain available. These are not current live prices.', z.object({
+    sport: z.enum(MOVEMENT_SPORTS), scope: z.enum(['all', 'main', 'player_props']).default('all'),
+    window: z.enum(MOVEMENT_WINDOWS).default('today'), market: z.string().max(60).optional(),
+    search: z.string().max(200).optional(), game: z.string().max(250).optional(),
+    offset: z.number().int().min(0).max(1000000).default(0), limit: z.number().int().min(1).max(10).default(8),
+  }).strict(), async args => {
+    const report = await queryMarketHistory(args);
+    const params = new URLSearchParams({ sport: args.sport, window: args.window });
+    if (args.search) params.set('query', args.search);
+    if (args.game) params.set('games', args.game);
+    return { ...report, source: source(`${args.sport.toUpperCase()} recorded market histories`, `movement?${params}`, report.updated_at) };
+  });
+  if (queryPriceHistory) tool('get_price_history', 'Get price changes over time and a PNG chart for one captured selection, including player props and main markets. First use search_market_history to obtain id and side index (never assume a soccer home price is index 1). Returns raw American sportsbook prices, timestamps, missing-price gaps and first/last summaries. Choose up to four book codes (e.g. dk, fd, pn, circa); omitted books selects up to four available books. include_chart=true returns an image of the complete selected window. Structured points are paginated (60 per page); next_offset retrieves the rest, usually with include_chart=false. Default chart labels American odds on a probability-scaled axis; scale=probability labels raw implied percent. Quotes are before fees, not devigged fair values or live offers. Current Eastern-time day only; window-boundary carry and stale/started status are explicitly labeled.', z.object({
+    sport: z.enum(MOVEMENT_SPORTS), id: z.string().regex(/^[a-f0-9]{24}$/),
+    side: z.number().int().min(0).max(2).describe('Index from the selected history side_labels; required.'),
+    window: z.enum(MOVEMENT_WINDOWS).default('today'),
+    books: z.array(z.string().regex(/^[a-z0-9][a-z0-9_]{0,39}$/)).max(4).optional(),
+    include_chart: z.boolean().default(true), scale: z.enum(['american', 'probability']).default('american'),
+    offset: z.number().int().min(0).max(1000000).default(0), limit: z.number().int().min(1).max(60).default(60),
+  }).strict(), async args => {
+    const { chart_points: chartPoints, ...report } = await queryPriceHistory(args);
+    const params = new URLSearchParams({ sport: args.sport, window: args.window, side: String(args.side) });
+    if (report.selection?.market) params.set('props', report.selection.market);
+    if (report.selection?.player) params.set('query', report.selection.player);
+    if (report.selection?.game) params.set('games', report.selection.game);
+    const data = { ...report, source: source(`${args.sport.toUpperCase()} captured price history`, `movement?${params}`, report.updated_at),
+      chart: { requested: args.include_chart, available: false, scale: args.scale, time_zone: 'America/New_York',
+        scope: 'complete selected window', plotted_points: 0 } };
+    const content = [];
+    if (args.include_chart && chartPoints?.length) {
+      try {
+        const { renderPriceHistoryChart } = await import('./assistant-price-chart.mjs');
+        const image = await renderPriceHistoryChart(data, chartPoints, args.scale, signal);
+        if (image) { content.push(image); data.chart.available = true; data.chart.plotted_points = chartPoints.length; }
+      } catch {
+        signal?.throwIfAborted();
+        data.chart.note = 'The chart renderer is temporarily unavailable. Recorded prices are still available in the data.';
+      }
+    }
+    return { data, content };
+  }, { multimodal: true, maxTextBytes: 32000 });
+  if (marketServices) registerMarketTools(tool, source, marketServices, {tier,signal});
+  return { server, sources: () => [...sources.values()] };
+}
+
+export async function createAssistantTools(options) {
+  const { server, sources } = createAssistantMcpServer(options);
   const client = new Client({ name: 'evsharps-website', version: '0.1.0' });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
@@ -248,7 +304,7 @@ export async function createAssistantTools({ readOdds, readPresets, queryPositiv
       const result = await client.callTool({ name, arguments: args });
       return result.structuredContent || { result: result.content, isError: !!result.isError };
     },
-    sources: () => [...sources.values()],
+    sources,
     close: async () => { await client.close(); await server.close(); },
   };
 }

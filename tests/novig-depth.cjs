@@ -325,3 +325,11 @@ test('both books use independent quotes and liquidity on one shared bar scale', 
   assert.ok(Math.abs(widths('under')[0] - no.orders[0].stake_usd / 90 * 100) < .001,
     'No scales against the $90 maximum across both books, not its own $13 maximum');
 });
+
+test('fourteen-minute scorer depth remains available with its original timestamp',()=>{
+  const f=fixture();
+  Object.assign(f.entry,{updated:stamp(-840000),expires_at:stamp(60000)});
+  assert.equal(depth.inspect(f.row,f.payload,{now:NOW}).available,true);
+  Object.assign(f.entry,{updated:stamp(-900001),expires_at:stamp(1)});
+  assert.equal(depth.inspect(f.row,f.payload,{now:NOW}).available,false);
+});

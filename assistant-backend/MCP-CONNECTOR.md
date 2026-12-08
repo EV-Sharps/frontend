@@ -6,10 +6,16 @@ Members connect their EV Sharps account once, then ask questions in
 their chosen app. ChatGPT's @ picker requires that the app has been connected;
 the website alone does not add an app to either platform's directory.
 
-Only `profiles.tier = 'sharp'` passes. There is no admin, localhost, Free or
-Analyst bypass. Membership is checked on every MCP request and again after
-waiting for a processing slot. A downgrade denies the next request; already
-returned results cannot be withdrawn from the user's conversation.
+Initial access defaults to `ASSISTANT_MCP_ACCESS_MODE=admin`: only verified
+Supabase user `fdbcf9b5-1350-415c-99cd-87440fbaa164` can connect, including consent
+and every tool request. Other users are denied even if they have Sharp membership.
+This test mode does not require the admin's profile to carry a paid tier.
+
+For member rollout, explicitly set `ASSISTANT_MCP_ACCESS_MODE=sharp`. In that mode,
+only `profiles.tier = 'sharp'` passes, with no admin, localhost, Free or Analyst
+bypass. Access is checked on every MCP request and again after waiting for a
+processing slot. A downgrade denies the next request; already returned results
+cannot be withdrawn from the user's conversation.
 
 ## Source and runtime
 
@@ -81,7 +87,7 @@ terms. No personal profile fields are included in tool results.
 
 ## Current market research tools
 
-All five tools require Sharp membership, accept one sport per call, and read
+All five tools require connector access, accept one sport per call, and read
 published snapshots. They do not place bets, refresh scrapers or call the model API.
 The website chat retains its existing nine tools.
 
@@ -172,7 +178,8 @@ JWTs, API keys, service credentials or browser cookies into an app.
    marker/role/audience, so a missing hook fails closed.
 6. Set API variables from `.env.example`: `ASSISTANT_MCP_URL`, matching
    `ASSISTANT_MCP_CLIENT_IDS`, and existing `SUPABASE_URL`/`SUPABASE_SECRET`.
-   Keep `ASSISTANT_MCP_ENABLED=false` until the configuration is ready. The
+   Keep `ASSISTANT_MCP_ENABLED=false` until the configuration is ready, and use
+   `ASSISTANT_MCP_ACCESS_MODE=admin` for the initial private test. The
    service credential stays exclusively on the backend. `ASSISTANT_ENABLED`,
    `OPENAI_API_KEY` and the website quota file are not required by this connector.
 7. Set `ASSISTANT_MCP_ENABLED=true` in the test API. Public endpoint example:
@@ -186,6 +193,34 @@ Protected-resource metadata is served at both
 in `WWW-Authenticate`. Issuer: `${SUPABASE_URL}/auth/v1`; authorization-server
 discovery: `${SUPABASE_URL}/.well-known/oauth-authorization-server/auth/v1`.
 Only Bearer headers are accepted; tokens in query parameters are not supported.
+
+### Railway discovery troubleshooting
+
+Deploying code and enabling the Supabase OAuth server do not activate `/mcp`.
+In the Railway **API service's Variables** tab, configure:
+
+```dotenv
+ASSISTANT_MCP_ENABLED=true
+ASSISTANT_MCP_ACCESS_MODE=admin
+ASSISTANT_MCP_URL=https://api-production-3a3b.up.railway.app/mcp
+ASSISTANT_MCP_CLIENT_IDS=<registered Supabase ChatGPT OAuth client UUID>
+```
+
+Use the actual registered client ID, not the placeholder or a Supabase user ID.
+The API also needs its existing `SUPABASE_URL` and `SUPABASE_SECRET`. Deploy the
+variable changes; they do not update an already-running deployment by themselves.
+`ASSISTANT_ENABLED` controls the website chat and is separate from this switch.
+
+Once active, `GET /.well-known/oauth-protected-resource/mcp` must return JSON
+with status 200. An unauthenticated request to `/mcp` must return 401 with
+`WWW-Authenticate`, pointing to that metadata. If both return 404, the flag is
+off or the deployment does not have the registered routes. An empty client ID
+list or invalid enabled configuration fails startup; check deployment logs.
+
+If ChatGPT needs manual OAuth settings while the connector is still off, use
+the project's `/auth/v1/oauth/authorize` and `/auth/v1/oauth/token` URLs. Copy
+the exact callback shown by ChatGPT into the Supabase OAuth client. The client
+allowlist and token hook above must be configured before account linking works.
 
 ## Install and validate
 
@@ -204,7 +239,8 @@ deliberately refuses to overwrite differing existing copies: review the diff and
 synchronize those copies first. Run `npm install` in the API after updating its
 package manifest. Never copy a backend `.env` into the static frontend.
 
-Before enabling production, complete a hosted test with a dedicated test member:
+First complete a hosted test with the configured admin. Before member rollout,
+test `ASSISTANT_MCP_ACCESS_MODE=sharp` with a dedicated test member:
 
 - Complete real ChatGPT and Claude authorization, consent, PKCE code exchange,
   refresh and reconnect. Check the provider-issued audience/role/expiry claims
@@ -239,13 +275,14 @@ and contains only status, elapsed milliseconds and queue counts.
 
 Deploy the static consent page, backend runtime/dependencies and reviewed
 Supabase configuration together. No production deployment or SQL execution is
-performed by the local integration script. Start with a small Sharp-member test.
+performed by the local integration script. Start with admin-only testing, then
+explicitly switch to Sharp membership when ready for member access.
 
 For initial testing, use a custom connector in each platform with the HTTPS MCP
 URL and the registered OAuth client settings. A public ChatGPT/Claude listing
 requires each platform's submission and review, domain ownership, working OAuth,
 privacy/support details, accurate descriptions and example queries. Platform and
-workspace availability can vary. Existing Sharp membership is the access gate;
+workspace availability can vary. Sharp membership is the eventual member access gate;
 public directory publication is a separate step, not implied by this code.
 
 Rollback: set `ASSISTANT_MCP_ENABLED=false` to stop access, disable/revoke the

@@ -1,5 +1,7 @@
 import { createRemoteJWKSet, decodeJwt, jwtVerify } from 'jose';
 
+const ADMIN_USER_ID = 'fdbcf9b5-1350-415c-99cd-87440fbaa164';
+
 export class ConnectorError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
@@ -40,13 +42,21 @@ export function connectorConfig(env) {
   if (provider.pathname !== '/') throw new Error('SUPABASE_URL must be an origin');
   const clients = new Set((env.ASSISTANT_MCP_CLIENT_IDS || '').split(',').map(x => x.trim()).filter(Boolean));
   if (!clients.size) throw new Error('ASSISTANT_MCP_CLIENT_IDS is required');
-  return { resource: resource.href, origin: resource.origin, issuer: `${provider.origin}/auth/v1`, clients,
+  const accessMode = env.ASSISTANT_MCP_ACCESS_MODE || 'admin';
+  if (!['admin', 'sharp'].includes(accessMode)) throw new Error('ASSISTANT_MCP_ACCESS_MODE must be admin or sharp');
+  return { resource: resource.href, origin: resource.origin, issuer: `${provider.origin}/auth/v1`, clients, accessMode,
     metadataUrl: `${resource.origin}/.well-known/oauth-protected-resource/mcp` };
 }
 
 export function createConnectorAuth({ config, supabase, keySet = createRemoteJWKSet(
   new URL(`${config.issuer}/.well-known/jwks.json`), { timeoutDuration: 5000 }) }) {
-  async function requireSharp(userId, signal) {
+  async function requireMember(userId, signal) {
+    // Only a verified Supabase identity can enter the initial private test.
+    // Opening Sharp membership requires a separate, explicit server setting.
+    if (config.accessMode !== 'sharp') {
+      if (userId !== ADMIN_USER_ID) throw new ConnectorError(403, 'The connector is currently limited to admin testing.');
+      return;
+    }
     let query = supabase.from('profiles').select('tier').eq('id', userId);
     if (signal) query = query.abortSignal(signal);
     const { data, error } = await query.single();
@@ -54,7 +64,7 @@ export function createConnectorAuth({ config, supabase, keySet = createRemoteJWK
     if (data?.tier !== 'sharp') throw new ConnectorError(403, 'An active Sharp membership is required.');
   }
   return {
-    requireSharp,
+    requireMember,
     async authenticate(header, signal) {
       const token = bearerToken(header);
       if (!token) throw new ConnectorError(401, 'Connect your EV Sharps account to continue.');
@@ -68,7 +78,7 @@ export function createConnectorAuth({ config, supabase, keySet = createRemoteJWK
           || !config.clients.has(claims.client_id) || claims.exp - claims.iat > 300
           || claims.is_anonymous !== false) throw new Error('Wrong token purpose');
       } catch { throw new ConnectorError(401, 'Reconnect your EV Sharps account to continue.'); }
-      await requireSharp(claims.sub, signal);
+      await requireMember(claims.sub, signal);
       return { userId: claims.sub, clientId: claims.client_id, expiresAt: claims.exp };
     },
     async websiteMember(header, signal) {
@@ -76,7 +86,7 @@ export function createConnectorAuth({ config, supabase, keySet = createRemoteJWK
       if (!token || isConnectorToken(header)) throw new ConnectorError(401, 'Sign in to EV Sharps to continue.');
       const { data, error } = await supabase.auth.getUser(token);
       if (error || !data?.user?.id) throw new ConnectorError(401, 'Sign in to EV Sharps to continue.');
-      await requireSharp(data.user.id, signal);
+      await requireMember(data.user.id, signal);
       return data.user.id;
     },
   };

@@ -10,7 +10,8 @@ import { connectorConfig, createConnectorAuth, createConnectorLimiter, rejectCon
 import { registerAssistantMcpRoutes } from './assistant-mcp.mjs';
 
 const env = { ASSISTANT_MCP_ENABLED: 'true', SUPABASE_URL: 'https://auth.example.test',
-  ASSISTANT_MCP_URL: 'https://api.example.test/mcp', ASSISTANT_MCP_CLIENT_IDS: 'chatgpt,claude' };
+  ASSISTANT_MCP_URL: 'https://api.example.test/mcp', ASSISTANT_MCP_CLIENT_IDS: 'chatgpt,claude',
+  ASSISTANT_MCP_ACCESS_MODE: 'sharp' };
 const config = connectorConfig(env);
 const keys = await generateKeyPair('ES256');
 const publicJwk = { ...await exportJWK(keys.publicKey), kid: 'test', alg: 'ES256' };
@@ -85,6 +86,21 @@ test('consent uses a real website session and fresh Sharp membership', async () 
   await assert.rejects(auth.websiteMember(`Bearer ${await token()}`), { status: 401 });
   fixture.tiers.set(userA, 'analyst');
   await assert.rejects(auth.websiteMember('Bearer website-session'), { status: 403 });
+});
+
+test('default admin mode admits only the verified owner for both tokens and consent', async () => {
+  const fixture = membership(), owner = 'fdbcf9b5-1350-415c-99cd-87440fbaa164';
+  const privateConfig = connectorConfig({ ...env, ASSISTANT_MCP_ACCESS_MODE: undefined });
+  const auth = createConnectorAuth({ config: privateConfig, keySet, supabase: fixture.supabase });
+  assert.equal(privateConfig.accessMode, 'admin');
+  for (const sub of [userA, userB]) await assert.rejects(auth.authenticate(`Bearer ${await token({ sub })}`), { status: 403 });
+  await assert.rejects(auth.websiteMember('Bearer website-session'), { status: 403 });
+  assert.equal((await auth.authenticate(`Bearer ${await token({ sub: owner })}`)).userId, owner);
+  fixture.supabase.auth.getUser = async () => ({ data: { user: { id: owner } } });
+  assert.equal(await auth.websiteMember('Bearer owner-session'), owner);
+  const other = await generateKeyPair('ES256');
+  await assert.rejects(auth.authenticate(`Bearer ${await token({ sub: owner }, other.privateKey)}`), { status: 401 });
+  assert.equal(fixture.lookups.length, 0);
 });
 test('rate limiter bounds traffic and state, then recovers after the window', () => {
   let at = 0; const limit = createConnectorLimiter({ limit: 2, maxUsers: 1, now: () => at });
@@ -203,6 +219,19 @@ test('connector stays disabled without registering routes or needing OAuth secre
   assert.equal(registerAssistantMcpRoutes(app, { env: {} }).enabled, false);
   assert.throws(() => connectorConfig({ ...env, ASSISTANT_MCP_URL: 'http://untrusted/mcp' }));
   assert.throws(() => connectorConfig({ ...env, ASSISTANT_MCP_CLIENT_IDS: '' }));
+  assert.throws(() => connectorConfig({ ...env, ASSISTANT_MCP_ACCESS_MODE: 'everyone' }));
+});
+
+test('admin testing exposes discovery but blocks other Sharp members before any tools run', async t => {
+  const f = await serve(t, { env: { ...env, ASSISTANT_MCP_ACCESS_MODE: 'admin' } });
+  assert.equal((await f.request('/.well-known/oauth-protected-resource/mcp')).status, 200);
+  assert.equal((await f.request('/mcp')).status, 401);
+  const body = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'search_props', arguments: { sport: 'nba' } } };
+  assert.equal((await f.request('/mcp', rpc(body, await token()))).status, 403);
+  assert.equal((await f.request('/api/assistant/mcp/access', { headers: { Authorization: 'Bearer website-session' } })).status, 403);
+  assert.equal(f.calls.length, 0);
+  assert.equal((await f.request('/mcp', rpc(body, await token({ sub: 'fdbcf9b5-1350-415c-99cd-87440fbaa164' })))).status, 200);
+  assert.equal(f.calls.length, 1);
 });
 
 async function until(condition) {

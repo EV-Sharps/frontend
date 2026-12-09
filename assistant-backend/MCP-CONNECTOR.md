@@ -78,6 +78,29 @@ The hosted API must be deployed with these modules before connected clients
 receive the expanded tool schema. No browser access or manual blend math is
 needed for supported calculations.
 
+## Due / gap z-scores
+
+`search_props`, `get_prop_details` and `search_positive_ev` include the existing
+row's Due statistics alongside their other results. The compact snapshot cache
+retains the scalar summaries in `due` and `homerLogs`; `btwn` history arrays are
+excluded. The original statistics are not recomputed from hit rates or prices.
+
+- `due_z_score`: the displayed median-based score, or `null` when missing.
+- `due_z_score_source`: `due.g.z_median` for NHL goals or
+  `homerLogs.pa.z_median` for MLB home runs.
+- `due_gap_unit`: `games` or `plate_appearances` (the z-score itself is unitless).
+- `due.g` and `homerLogs.pa`/`bbe`: supplied `streak`, `med`, `avg`, `sd`,
+  `z_median`, `z` and `diff`, plus the available last-event labels and HR close
+  counts. The primary HR score remains PA-based; BBE and mean-based `z` never
+  silently replace a missing displayed score.
+
+Zero and negative scores are retained. Missing/invalid numbers remain `null`.
+Under selections keep the same published event-gap statistics, without a sign
+flip. These fields describe historical gaps and do not change devig, EV,
+hit-rate filtering or ranking. A positive score is not a higher next-game win
+probability. For example: "Show the top NHL ATGS overs versus Circa/PN/ESPN and
+include each player's Due z-score, games since a goal and median gap."
+
 ## Price-history tools
 
 `search_market_history` finds player props or main markets by sport, game, market

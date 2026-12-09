@@ -1,3 +1,4 @@
+import { rowDueFields } from './assistant-due.mjs';
 import { McpServer, InMemoryTransport } from '@modelcontextprotocol/server';
 import { Client } from '@modelcontextprotocol/client';
 import { z } from 'zod';
@@ -102,7 +103,7 @@ export function createAssistantMcpServer({ readOdds, readPresets, queryPositiveE
       }
     });
   }
-  tool('search_props', 'Search player props and recorded hit rates for the supported sports. Separate feeds: NHL goals=atgs, NFL touchdowns=attd, MLB home runs=hr and strikeouts=k. NFL yards: pass_yd/rush_yd/rec_yd; receptions=rec. Soccer shots=shots, shots on target=sot; NHL shots=sog. Discover other codes with get_available_markets. Empty or seasonal feeds may have no current data. For +EV use search_positive_ev. Game dates use America/New_York; use game_status and starts_at.', z.object({
+  tool('search_props', 'Search player props, recorded hit rates and published Due/z-scores for the supported sports. due_z_score is the median-based gap score; due_gap_unit and due_z_score_source identify its meaning. Missing scores stay null. Separate feeds: NHL goals=atgs, NFL touchdowns=attd, MLB home runs=hr and strikeouts=k. NFL yards: pass_yd/rush_yd/rec_yd; receptions=rec. Soccer shots=shots, shots on target=sot; NHL shots=sog. Discover other codes with get_available_markets. Empty or seasonal feeds may have no current data. For +EV use search_positive_ev. Game dates use America/New_York; use game_status and starts_at.', z.object({
     sport: z.enum(ODDS_SPORTS), player: z.string().max(80).optional(), prop: z.string().max(40).optional(),
     side: z.enum(['over', 'under', 'either']).default('either'),
     hit_rate_period: z.enum(periods).default('L10'), minimum_hit_rate: z.number().min(0).max(100).optional(),
@@ -121,7 +122,7 @@ export function createAssistantMcpServer({ readOdds, readPresets, queryPositiveE
       rows: matches.slice(0, args.limit).map(({ row, rate }) => ({
         player: row.player, game: row.game, ...gameTiming(feed, row, asOf), team: row.team, market: row.prop,
         line: row.handicap, side: row.under ? 'under' : 'over', hit_rate_percent: rate,
-        hit_rate_sample: row.hitRates?.[args.hit_rate_period]?.t ?? null,
+        hit_rate_sample: row.hitRates?.[args.hit_rate_period]?.t ?? null, ...rowDueFields(row),
       })) };
   });
   tool('get_available_markets', 'List available player-prop market codes, build versions and devig methods for one supported sport, including separate scorer/strikeout feeds. Empty feeds mean no published player props, not an unsupported sport. Team markets are excluded from prop EV. Historical results are available only for NBA/NHL/NFL.', z.object({ sport: z.enum(ODDS_SPORTS) }), async ({ sport }) => {
@@ -140,7 +141,7 @@ export function createAssistantMcpServer({ readOdds, readPresets, queryPositiveE
       devig_inputs: { blends: true, custom_weights: true, one_sided: ['site', 'exclude'], reference_policy: ['available', 'all'] },
       note: 'Some sports or price sources have no records for particular methods.' };
   });
-  tool('search_positive_ev', 'Calculate player-prop EV against ANY reference code present in bookOdds, including ESPN/theScore (espn), sportsbooks and prediction markets. reference_book accepts a single code or a + separated blend, e.g. circa+pn+espn; optional reference_weights are positional, default equal. Saved syntax circa+pn+espn;2+2+1 is also accepted. Discover actual codes with get_available_markets. Devig each book then weight fair probabilities; worst is minimum power/multiplicative/additive per book. one_sided=site follows website estimates and labels assumptions; exclude requires paired quotes. reference_policy=available renormalizes usable references and reports omissions; all requires every positive-weight reference. Scorers atgs/attd/hr default over, other props either. Betting offers include site fees. Only upcoming half-point player props and quotes under 10 minutes qualify. Missing data does not make a book unsupported. Use next_offset to retrieve more matches. Return tool EV, not a manually reconstructed blend.', z.object({
+  tool('search_positive_ev', 'Calculate player-prop EV against ANY reference code present in bookOdds, including ESPN/theScore (espn), sportsbooks and prediction markets. reference_book accepts a single code or a + separated blend, e.g. circa+pn+espn; optional reference_weights are positional, default equal. Saved syntax circa+pn+espn;2+2+1 is also accepted. Discover actual codes with get_available_markets. Devig each book then weight fair probabilities; worst is minimum power/multiplicative/additive per book. one_sided=site follows website estimates and labels assumptions; exclude requires paired quotes. reference_policy=available renormalizes usable references and reports omissions; all requires every positive-weight reference. Scorers atgs/attd/hr default over, other props either. Betting offers include site fees. Only upcoming half-point player props and quotes under 10 minutes qualify. Missing data does not make a book unsupported. Use next_offset to retrieve more matches. Return tool EV, not a manually reconstructed blend. Rows include published Due/z-score statistics as historical context; these do not change EV.', z.object({
     sport: z.enum(ODDS_SPORTS), prop: z.string().min(1).max(40),
     reference_book: z.string().trim().min(1).max(800).describe('Any bookOdds code or + separated blend, e.g. espn or circa+pn+espn. Full-name aliases and saved book+book;weight+weight syntax accepted.'),
     reference_weights: z.array(z.number().min(0).max(1000000)).min(1).max(24).optional().describe('Weights in reference-book order; omitted means equal. Zero disables that reference. Do not combine with inline weights.'),
@@ -191,7 +192,7 @@ export function createAssistantMcpServer({ readOdds, readPresets, queryPositiveE
     if (args.game) params.set('games', args.game);
     return { ...report, source: source(`${args.sport.toUpperCase()} biggest moves`, `movement?${params}`, report.updated_at) };
   });
-  tool('get_prop_details', 'Get additional book quotes and historical hit-rate samples for one player/market. Use only when details beyond the compact search results are needed. All book price pairs are over/under; quoted prices are raw, before exchange fees. Narrow with game and line when a player has multiple selections.', z.object({
+  tool('get_prop_details', 'Get additional book quotes, historical hit-rate samples and published Due/z-score gap statistics for one player/market. due.g uses games since a goal; homerLogs.pa uses plate appearances since a home run, with BBE context when present. Scores are historical descriptions, not win probabilities. Use only when details beyond the compact search results are needed. All book price pairs are over/under; quoted prices are raw, before exchange fees. Narrow with game and line when a player has multiple selections.', z.object({
     sport: z.enum(ODDS_SPORTS), prop: z.string().min(1).max(40), player: z.string().min(1).max(80),
     game: z.string().max(80).optional(), line: z.number().finite().optional(),
     side: z.enum(['over', 'under', 'either']).default('either'),
@@ -201,7 +202,7 @@ export function createAssistantMcpServer({ readOdds, readPresets, queryPositiveE
     const rows = selectOddsRows(feed, args).filter(row => row.player && !row.blurred && (args.side === 'either' || !!row.under === (args.side === 'under')));
     return { ...feedClock(at), snapshot: feed.snapshot, filters: args, total_matches: rows.length,
       rows: rows.slice(0, 3).map(row => ({ player: row.player, game: row.game, market: row.prop, line: row.handicap,
-        side: row.under ? 'under' : 'over', ...gameTiming(feed, row, at),
+        side: row.under ? 'under' : 'over', ...gameTiming(feed, row, at), ...rowDueFields(row),
         prices_over_under: Object.fromEntries(Object.entries(row.bookOdds || {}).filter(([book]) => book !== 'circa' || !row.circa_blurred).slice(0, 24)),
         quote_timing: Object.fromEntries(Object.keys(row.bookOdds || {}).filter(book => book !== 'circa' || !row.circa_blurred)
           .slice(0, 24).map(book => [book, quoteTiming(feed, book, at)])),
@@ -247,8 +248,9 @@ export function createAssistantMcpServer({ readOdds, readPresets, queryPositiveE
     return { source: origin, available: true, filters: args, ...rankPresets(report.records, args),
       interpretation: 'Historical results only. Flat staking risks 1u per bet. Quarter Kelly uses a fixed 100u bankroll without compounding. ROI is a percentage; profit is units.' };
   });
-  tool('explain_site_terms', 'Explain hit rates, devig, ROI, units, and preset price sources using the site definitions.', z.object({}), async () => ({
+  tool('explain_site_terms', 'Explain hit rates, Due/z-scores, devig, ROI, units, and preset price sources using the site definitions.', z.object({}), async () => ({
     hit_rate: 'Percentage of historical games where the selected side cleared this line. This is descriptive history, not a fair win probability. Missing history is not zero.',
+    due: 'Published median-based gap z-score: how far the current gap since a goal or home run is above or below the historical median, in standard-deviation units. A positive value means a longer gap; it is not a win probability or evidence that the next outcome is more likely. Missing is not zero. The gap unit is games for due.g and plate appearances for homerLogs.pa; z is the separate mean-based score.',
     devig: 'Removes bookmaker margin to estimate market-implied fair probabilities. Multiplicative normalizes by the sum of implied probabilities; additive subtracts an equal share of excess probability from each outcome.',
     roi: 'Net profit divided by total settled stakes, expressed as a percentage.',
     units: 'A unit is the chosen stake measure. Total units and ROI can rank presets differently.',

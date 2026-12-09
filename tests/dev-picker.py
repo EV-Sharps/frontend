@@ -172,6 +172,7 @@ def check_atgs(browser, origin, width):
     assert actions.locator(".record-summary-btn").count() == 2
     actions.get_by_role("button", name="Season", exact=True).click()
     assert page.locator("#record-summary-modal").is_visible()
+    assert page.evaluate("_summaryWindow") == "SZN"
     page.evaluate("_summaryMethod = 'worst'; _renderSummaryTable();")
     page.locator('#record-window-toggle button[data-window="SZN"]').click()
     assert page.evaluate("_summaryCell(_summaryComputeGrid(), 'best', 'atgs-vs-fd+dk').val") == 14
@@ -182,6 +183,7 @@ def check_atgs(browser, origin, width):
     page.evaluate("document.getElementById('record-summary-modal').classList.remove('open')")
     page.locator("#dev-window-select").select_option("L7")
     actions.locator(".record-summary-btn").first.click()
+    assert page.evaluate("_summaryWindow") == "All"
     assert page.locator("#record-summary-modal").is_visible()
     page.evaluate("document.getElementById('record-summary-modal').classList.remove('open')")
     page.locator("#devig-button").click()

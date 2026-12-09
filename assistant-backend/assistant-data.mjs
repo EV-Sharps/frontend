@@ -42,7 +42,7 @@ export function createAssistantDataService({ getEV, getSnapshotMetadata, movemen
     async positiveEV(args, { tier, signal } = {}) {
       args = normalizeEVArgs({ ...args, prop: marketCode(args.prop, args.sport) });
       const feed = await readOdds({ ...args, tier, signal }), at = now();
-      const key = stableKey(['ev-v2-blends', tier, feed.snapshot, args]);
+      const key = stableKey(['ev-v3-due', tier, feed.snapshot, args]);
       let report = results.get(key);
       if (!report) {
         evCalculations++;

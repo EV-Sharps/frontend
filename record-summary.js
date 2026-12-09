@@ -341,6 +341,7 @@ function addRecordSummaryButtons(yesterdayRecord, seasonFn, { showSportToggle = 
 		btn.setAttribute('aria-label', 'Yesterday');
 		btn.title = 'Yesterday';
 		btn.onclick = () => {
+			_summaryWindow = 'All';
 			document.getElementById('record-sport-toggle').style.display = 'none';
 			renderRecordSummary(yesterdayRecord);
 			document.getElementById('record-summary-modal').classList.add('open');
@@ -354,6 +355,7 @@ function addRecordSummaryButtons(yesterdayRecord, seasonFn, { showSportToggle = 
 		btnSeason.type = 'button';
 		btnSeason.textContent = 'Season';
 		btnSeason.onclick = () => {
+			_summaryWindow = 'SZN';
 			_summarySeasonFn = seasonFn;
 			const rec = seasonFn();
 			if (!rec) return;

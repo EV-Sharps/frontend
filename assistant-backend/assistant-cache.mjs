@@ -1,3 +1,4 @@
+import { compactDue } from './assistant-due.mjs';
 import { gunzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 
@@ -10,7 +11,8 @@ function compactOdds(feed) {
   if (!Array.isArray(feed.data)) throw new Error('Invalid odds snapshot');
   return { updated: feed.updated, times: feed.times, data: feed.data.map(row => {
     if (!row || typeof row !== 'object' || Array.isArray(row)) throw new Error('Invalid odds row');
-    return Object.fromEntries(oddsFields.filter(field => Object.hasOwn(row, field)).map(field => [field, row[field]]));
+    return { ...Object.fromEntries(oddsFields.filter(field => Object.hasOwn(row, field)).map(field => [field, row[field]])),
+      ...compactDue(row) };
   }) };
 }
 

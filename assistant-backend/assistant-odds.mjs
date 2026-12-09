@@ -1,3 +1,4 @@
+import { rowDueFields } from './assistant-due.mjs';
 import { prophetxNetDecimal } from '../prophetx_fees.mjs';
 // Match the odds pages' devig and fee math; do not derive EV from historical hit rates.
 export { marketCode, oddsDataset } from './assistant-datasets.mjs';
@@ -280,7 +281,7 @@ export function searchPositiveEV(feed, args, now = Date.now()) {
     const displayedEV = Math.round(best.ev_percent * 100) / 100;
     if (displayedEV <= 0 || best.ev_percent < args.minimum_ev) { skip('below_minimum_ev'); continue; }
     rows.push({ player: row.player, game: row.game, team: row.team, market: row.prop, line,
-      side: under ? 'under' : 'over', ...timing, ...best,
+      side: under ? 'under' : 'over', ...timing, ...best, ...rowDueFields(row),
       ev_percent: displayedEV, fair_odds: Math.round(american(1 / probability)),
       fair_probability_percent: Math.round(probability * 10000) / 100,
       reference_book: args.reference_book, reference_prices_over_under: spec.books.length === 1

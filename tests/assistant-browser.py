@@ -6,6 +6,7 @@ from threading import Thread
 from urllib.parse import urlsplit
 import json
 import tempfile
+import base64
 
 from playwright.sync_api import sync_playwright, expect
 
@@ -279,6 +280,59 @@ def check_signed_out_local(browser, base):
     print('PASS localhost: signed-out chat works with or without Supabase, no empty bearer tokens, and missing API settings are displayed.', flush=True)
 
 
+def check_chart_replies(browser, base, width):
+    page = browser.new_page(viewport={'width': width, 'height': 900}, accept_downloads=True)
+    errors, requests = [], []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.add_init_script("window.supabase = undefined")
+    page.route('https://**/*', lambda route: route.fulfill(body='', content_type='application/javascript'))
+    page.route('**/api/assistant/status', lambda route: route.fulfill(json={'available': True}))
+    png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+    valid = {'mimeType': 'image/png', 'data': png, 'alt': 'Seth Jarvis over 0.5 ATGS price history',
+             'caption': 'Recorded odds <img src=x onerror="window.injected=true">'}
+    replies = [
+        [valid, {'mimeType': 'image/svg+xml', 'data': png}, {'mimeType': 'image/png', 'data': png + 'A' * 700000}],
+        [{'mimeType': 'image/png', 'data': 'https://untrusted.example/chart.png'},
+         {'mimeType': 'image/png', 'data': png[:-1]}, {'mimeType': 'image/png', 'data': 'not-an-image'}],
+    ]
+
+    def answer(route):
+        requests.append(route.request.post_data_json)
+        route.fulfill(json={'answer': 'Recorded prices are shown below.', 'charts': replies.pop(0)})
+
+    page.route('**/api/assistant/chat', answer)
+    page.goto(base + '/assistant.html')
+    expect(page.locator('#assistant-send')).to_be_enabled()
+    page.locator('#assistant-question').fill('How did Seth Jarvis ATGS move throughout the day?')
+    page.locator('#assistant-send').click()
+    graph = page.locator('.assistant-chart img')
+    expect(graph).to_have_count(1)
+    graph.scroll_into_view_if_needed()
+    expect(graph).to_have_attribute('alt', valid['alt'])
+    page.wait_for_function("document.querySelector('.assistant-chart img')?.naturalWidth > 0")
+    assert graph.evaluate('el => el.complete && el.clientWidth <= el.parentElement.clientWidth')
+    expect(page.locator('.assistant-chart figcaption span')).to_have_text(valid['caption'])
+    assert page.evaluate('window.injected === undefined')
+    with page.expect_download() as download_info:
+        page.get_by_role('link', name='Download graph').click()
+    download = download_info.value
+    assert download.suggested_filename == 'ev-sharps-price-history-1.png'
+    assert Path(download.path()).read_bytes() == base64.b64decode(png)
+    page.locator('#assistant-question').fill('Compare the first and last prices.')
+    page.locator('#assistant-send').click()
+    expect(page.locator('.assistant-message[data-role="assistant"]')).to_have_count(2)
+    assert page.locator('.assistant-message[data-role="assistant"]').last.locator('img').count() == 0
+    assert len(requests[-1]['messages']) == 3
+    assert 'iVBORw0KGgo' not in json.dumps(requests[-1])
+    assert 'charts' not in requests[-1]
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
+    page.locator('#assistant-clear').click()
+    expect(page.locator('.assistant-chart')).to_have_count(0)
+    assert not errors, errors
+    page.close()
+    print(f'PASS charts {width}px: bounded PNG display/download, unsafe payload rejection, text-only follow-up history and reset.', flush=True)
+
+
 def main():
     server = ThreadingHTTPServer(('127.0.0.1', 0), partial(QuietHandler, directory=str(ROOT)))
     Thread(target=server.serve_forever, daemon=True).start()
@@ -289,6 +343,8 @@ def main():
                 check(browser, f'http://127.0.0.1:{server.server_port}', width)
             check(browser, 'https://evsharps.com', 1280, local=False)
             check_signed_out_local(browser, f'http://127.0.0.1:{server.server_port}')
+            for width in [1280, 390, 320]:
+                check_chart_replies(browser, f'http://127.0.0.1:{server.server_port}', width)
             browser.close()
     finally:
         server.shutdown()

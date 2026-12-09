@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
+import { EventEmitter } from 'node:events';
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import * as movement from '../../api/line_movement.mjs';
 import { createAssistantDataService } from './assistant-data.mjs';
-import { createAssistantMcpServer } from './assistant-tools.mjs';
+import { createAssistantMcpServer, createAssistantTools } from './assistant-tools.mjs';
+import { registerAssistantRoutes } from './assistant-route.mjs';
 import { priceHistorySvg, renderPriceHistoryChart } from './assistant-price-chart.mjs';
 
 const NOW = Date.parse('2026-12-08T22:00:00Z'), iso = value => new Date(value).toISOString();
@@ -163,4 +165,101 @@ test('real MCP history tools return chart images plus paged data, with no intern
     assert.equal(wrongDate.isError, true);
     assert.equal(new URL(chart.structuredContent.source.url).searchParams.get('games'), 'BOS @ NYK');
   } finally { await client.close(); await server.close(); }
+});
+
+test('website returns a Jarvis ATGS graph from one-sided started-game prices without sending PNGs to the model', async () => {
+  const f = fixture([selection(1, { player: 'Seth Jarvis', game: 'CAR @ PIT', prop: 'atgs', handicap: '0.5',
+    start: iso(NOW - 15 * 60000), points: [
+      [(NOW - 3 * 3600000) / 1000, { dk: [300, null], fd: [320, null] }],
+      [(NOW - 30 * 60000) / 1000, { dk: [240, null], fd: [250, null] }],
+    ] })], 'nhl');
+  assert.deepEqual((await f.data.biggestMoves({ sport: 'nhl', window: 'today' }, access)).rows, []);
+  const routes = new Map(), bodies = []; let tier = 'free', reads = 0, reserved = 0;
+  const app = { get: (path, ...handlers) => routes.set(path, handlers.at(-1)), post: (path, ...handlers) => routes.set(path, handlers.at(-1)) };
+  registerAssistantRoutes(app, { movement, now: () => NOW, json: () => () => {},
+    env: { ASSISTANT_ENABLED: 'true', ASSISTANT_ACCESS_MODE: 'sharp', OPENAI_API_KEY: 'test-only', ASSISTANT_USAGE_FILE: 'unused' },
+    supabase: { auth: { getUser: async () => ({ data: { user: { id: 'member' } } }) } }, getTier: async () => tier,
+    getEV: async args => { reads++; assert.equal(args.props, 'line_movement_nhl'); return gzipSync(JSON.stringify(f.payload)); },
+    getSnapshotMetadata: () => ({ dataset: 'line_movement_nhl', version: iso(NOW) }),
+    reserveBudget: async () => { reserved++; return { remaining_today: 19 }; },
+    fetchImpl: async (_url, request) => {
+      const body = JSON.parse(request.body); bodies.push(body);
+      assert.equal(request.body.includes('iVBORw0KGgo'), false);
+      assert.equal(request.body.includes('chart_points'), false);
+      const call = (name, args) => Response.json({ output: [{ type: 'function_call', name, call_id: `history-${bodies.length}`, arguments: JSON.stringify(args) }] });
+      if (bodies.length === 1) {
+        assert.equal(body.tools.length, 11);
+        return call('search_market_history', { sport: 'nhl', search: 'Seth Jarvis', market: 'atgs', scope: 'player_props', window: 'today' });
+      }
+      const output = JSON.parse(body.input.at(-1).output);
+      if (bodies.length === 2) {
+        assert.equal(output.rows[0].player, 'Seth Jarvis');
+        assert.equal(output.rows[0].capture_status, 'started');
+        assert.deepEqual(output.rows[0].side_labels, ['Over', 'Under']);
+        assert.equal(output.rows[0].lines_by_side[0], 0.5);
+        return call('get_price_history', { sport: 'nhl', id: output.rows[0].id, side: 0, window: 'today' });
+      }
+      assert.equal(output.chart.displayed_on_website, true);
+      assert.equal(output.summaries.dk.first_price, 300);
+      assert.equal(output.summaries.dk.last_price, 240);
+      return Response.json({ output: [{ type: 'message', content: [{ type: 'output_text',
+        text: 'Jarvis over 0.5 ATGS shortened from +300 to +240 at DraftKings. The graph shows the recorded pregame prices.' }] }] });
+    } });
+  const request = { headers: { authorization: 'Bearer member' }, body: { messages: [{ role: 'user', content: 'How did Seth Jarvis ATGS price move throughout the day' }] } };
+  const response = () => {
+    const res = new EventEmitter(); res.statusCode = 200; res.headers = {};
+    res.set = (name, value) => { res.headers[name] = value; return res; };
+    res.status = code => { res.statusCode = code; return res; };
+    res.json = body => { res.body = body; res.writableEnded = true; return res; };
+    return res;
+  };
+  const denied = response(); await routes.get('/api/assistant/chat')(request, denied);
+  assert.equal(denied.statusCode, 403); assert.equal(reads + reserved + bodies.length, 0);
+  tier = 'sharp';
+  const res = response(); await routes.get('/api/assistant/chat')(request, res);
+  assert.equal(res.statusCode, 200); assert.equal(res.headers['Cache-Control'], 'private, no-store');
+  assert.equal(reserved, 1); assert.equal(bodies.length, 3); assert.equal(reads, 2);
+  assert.equal(res.body.remaining_today, 19); assert.equal(res.body.charts.length, 1);
+  assert.match(res.body.answer, /\+300 to \+240/);
+  assert.match(res.body.charts[0].alt, /Seth Jarvis \/ atgs \/ Over 0.5/);
+  const png = Buffer.from(res.body.charts[0].data, 'base64');
+  assert.equal(png.readUInt32BE(16), 1120); assert.equal(png.readUInt32BE(20), 640);
+  assert.ok(png.length <= 512 * 1024);
+  assert.ok(res.body.sources.some(source => source.updated === iso(NOW)));
+});
+
+test('website chart attachments are request-local, deduplicated, and retain data on renderer failure', async () => {
+  const f = fixture();
+  const options = { tier: 'sharp', queryPriceHistory: args => f.data.priceHistory(args, access) };
+  const tools = await createAssistantTools(options), other = await createAssistantTools(options);
+  try {
+    const args = detail({ limit: 1 });
+    const textOnly = await tools.call('get_price_history', { ...args, include_chart: false });
+    assert.equal(textOnly.chart.available, false); assert.equal(tools.charts().length, 0);
+    const first = await tools.call('get_price_history', args);
+    assert.equal(first.chart.displayed_on_website, true); assert.equal(tools.charts().length, 1);
+    assert.equal(JSON.stringify(first).includes('iVBORw0KGgo'), false);
+    await tools.call('get_price_history', { ...args, offset: 1 });
+    assert.equal(tools.charts().length, 1); assert.equal(other.charts().length, 0);
+    const empty = await other.call('get_price_history', { ...args, books: ['missing'] });
+    assert.equal(empty.status, 'no_prices'); assert.equal(empty.chart.displayed_on_website, false);
+    assert.equal(other.charts().length, 0);
+    const invalid = await other.call('get_price_history', { ...args, side: 2 });
+    assert.equal(invalid.isError, true); assert.equal(other.charts().length, 0);
+    await tools.call('get_price_history', { ...args, books: ['dk'] });
+    await tools.call('get_price_history', { ...args, books: ['fd'] });
+    const capped = await tools.call('get_price_history', { ...args, scale: 'probability' });
+    assert.equal(tools.charts().length, 3); assert.equal(capped.chart.displayed_on_website, false);
+  } finally { await tools.close(); await other.close(); }
+  assert.equal(tools.charts().length, 0);
+  const failed = await createAssistantTools({ ...options, queryPriceHistory: async args => {
+    const report = await f.data.priceHistory(args, access);
+    return { ...report, chart_points: Array(1003).fill(report.chart_points[0]) };
+  } });
+  try {
+    const report = await failed.call('get_price_history', detail());
+    assert.equal(report.chart.available, false); assert.equal(report.chart.displayed_on_website, false);
+    assert.match(report.chart.note, /renderer is temporarily unavailable/);
+    assert.equal(report.summaries.dk.first_price, 110); assert.equal(failed.charts().length, 0);
+  } finally { await failed.close(); }
 });

@@ -292,6 +292,9 @@ export function createAssistantMcpServer({ readOdds, readPresets, queryPositiveE
 
 export async function createAssistantTools(options) {
   const { server, sources } = createAssistantMcpServer(options);
+  // Images go directly to the authenticated website response, never into model input.
+  // One request makes at most three tool calls; repeated charts replace the same entry.
+  const charts = new Map();
   const client = new Client({ name: 'evsharps-website', version: '0.1.0' });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
@@ -302,9 +305,27 @@ export async function createAssistantTools(options) {
     call: async (name, args) => {
       if (!tools.some(tool => tool.name === name)) return { error: 'Unknown tool' };
       const result = await client.callTool({ name, arguments: args });
+      const report = result.structuredContent;
+      if (name === 'get_price_history' && !result.isError && report?.chart) {
+        report.chart.displayed_on_website = false;
+        const image = result.content?.find(item => item.type === 'image' && item.mimeType === 'image/png'
+          && typeof item.data === 'string' && item.data.length <= 699052 && /^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(item.data));
+        if (report.chart.available && report.selection && image) {
+          const row = report.selection;
+          const key = JSON.stringify([report.sport, row.id, row.side_index, report.day, report.window, report.books, report.chart.scale]);
+          if (charts.has(key) || charts.size < 3) {
+            const title = `${row.player || row.game} / ${row.market} / ${row.side}${row.line == null ? '' : ` ${row.line}`}`.slice(0, 240);
+            charts.set(key, { mimeType: 'image/png', data: image.data,
+              alt: `${title}. Recorded sportsbook prices over time.`,
+              caption: `${title} · ${report.day} · ${report.window} · Eastern time · Raw prices before fees.` });
+            report.chart.displayed_on_website = true;
+          }
+        }
+      }
       return result.structuredContent || { result: result.content, isError: !!result.isError };
     },
     sources,
-    close: async () => { await client.close(); await server.close(); },
+    charts: () => [...charts.values()],
+    close: async () => { charts.clear(); await client.close(); await server.close(); },
   };
 }

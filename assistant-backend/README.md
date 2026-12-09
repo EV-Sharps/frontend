@@ -10,19 +10,20 @@ The separate Sharp-only ChatGPT/Claude connector is implemented behind
 `ASSISTANT_MCP_ENABLED=false`. See [MCP-CONNECTOR.md](MCP-CONNECTOR.md) for its
 OAuth setup, membership checks, local validation and deployment steps. It shares
 these data tools without calling the website chat route or OpenAI API.
-The connector also adds `search_market_history` and `get_price_history`, including
-PNG price charts for player props and main markets. These use the current day's
+Both the website chat and connector include `search_market_history` and
+`get_price_history`, with PNG price charts for player props and main markets. These use the current day's
 periodic Movement captures, preserve missing prices and retain Sharp-only access.
 Its five additional tools search main markets, compare exact selection prices,
 read exchange depth, search player-prop arbs/middles using the site's engine, and
 report data freshness/coverage. The remote connector now exposes sixteen tools;
 see MCP-CONNECTOR.md for supported markets, arguments and snapshot limitations.
 
-Nine read-only tools search player props for NBA, NHL, NFL, MLB, WNBA, college
+Eleven read-only tools search player props for NBA, NHL, NFL, MLB, WNBA, college
 football/basketball, soccer and the World Cup, fetch selection details,
 calculate positive EV against Circa, Pinnacle, Novig, Kalshi, Polymarket or ProphetX, discover markets, search the
 published Recommendations build, rank NBA/NHL/NFL Devig Results, compare the older
-cheat-sheet preset records, rank the biggest moves from Movement, and explain site terms.
+cheat-sheet preset records, rank the biggest moves from Movement, discover recorded
+price histories, graph a selection's captured prices, and explain site terms.
 Separate scorer feeds are NHL `atgs`, NFL `attd` (page `tds`), and MLB `dingers`
 (market `hr`) and `strikeouts` (market `k`). Soccer `shots` and `sot` remain
 distinct from NHL `sog`. Movement also supports UFC, college baseball and NFL
@@ -30,6 +31,17 @@ preseason. Empty seasonal feeds return no current results; they are not treated
 as unsupported sports. Historical reports remain NBA/NHL/NFL only.
 Responses contain source links and source timestamps. No bets,
 account changes, or table changes are performed.
+
+For a named selection's price movement through the day, the website uses history
+discovery followed by `get_price_history`, rather than requiring a fair-value
+Movement ranking. One-sided quotes and started/stale event histories remain
+available. The response includes up to three bounded PNG `charts`, rendered by
+the existing server chart renderer and displayed inline with download links.
+PNG data is kept out of the model input and browser conversation history; only
+the structured prices and chart availability go to the model. Chart collection
+is scoped to one authorized request, and repeat renders of the same selection,
+side, window, books and scale replace the earlier attachment. Missing histories
+produce no graph, and renderer failures retain the price data for a text answer.
 
 The frontend includes 265 searchable quick questions in `assistant-presets.js`,
 grouped by topic and sport. Selecting one sends it through the same chat route

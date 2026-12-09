@@ -97,6 +97,11 @@ html:has(.assistant-page) { height: auto; overflow: auto; }
 .assistant-message-body strong { font-weight: 750; color: #f5f8fc; }
 .assistant-message-body h3 { display: block; text-align: left; font-size: 15px; color: #f5f8fc; font-weight: 750; }
 .assistant-message-body code { font-family: ui-monospace, monospace; font-size: .9em; color: #b1eedc; background: #102032; padding: 2px 5px; border-radius: 4px; }
+.assistant-chart { margin: 18px 0 0; border: 1px solid #34465d; border-radius: 10px; overflow: hidden; }
+.assistant-chart img { display: block; width: 100%; height: auto; background: #f8fafc; }
+.assistant-chart figcaption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 12px; color: #a7b7cc; font-size: 12px; line-height: 1.6; }
+.assistant-chart figcaption span { flex: 1 1 220px; min-width: 0; }
+.assistant-chart a { display: inline-flex; align-items: center; min-height: 44px; color: #80e0c3; text-underline-offset: 3px; }
 .assistant-message-table { max-width: 100%; overflow-x: auto; margin: 0 0 14px; border: 1px solid #34465d; border-radius: 8px; overscroll-behavior-x: contain; }
 .assistant-message-table:focus-visible { outline: 2px solid #55d6b0; outline-offset: 3px; }
 .assistant-message-table table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 1.6; }

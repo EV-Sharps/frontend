@@ -1,7 +1,7 @@
 # EV Sharps connector for ChatGPT and Claude
 
 The connector exposes sixteen read-only research tools through `POST /mcp`: the
-nine Ask AI tools, two market-history/chart tools, and five market research tools.
+eleven Ask AI tools (including market history/charts) and five market research tools.
 Members connect their EV Sharps account once, then ask questions in
 their chosen app. ChatGPT's @ picker requires that the app has been connected;
 the website alone does not add an app to either platform's directory.
@@ -77,8 +77,11 @@ line; carried window-start values retain their original observation time and
 use open markers. Main spread signs follow the selected team, and soccer
 three-way moneylines preserve the draw and home indices.
 
-The original website chat continues using its existing nine tools. These two
-tools are registered by the remote connector when the Movement engine is wired.
+The website chat and remote connector both register these history tools when
+the Movement engine is wired. Website answers attach generated PNGs directly
+to the authenticated response and display them inline with download links;
+the image bytes are not sent to the website's model provider. Both paths share
+the history calculations and chart renderer.
 
 The connector does not call OpenAI, spend the website question allowance, place
 bets or write betting/account data. Query results and source links are returned
@@ -89,7 +92,8 @@ terms. No personal profile fields are included in tool results.
 
 All five tools require connector access, accept one sport per call, and read
 published snapshots. They do not place bets, refresh scrapers or call the model API.
-The website chat retains its existing nine tools.
+The website chat exposes eleven tools, including history search and charts;
+these five additional market tools remain specific to the remote connector.
 
 | Tool | Returns |
 | --- | --- |

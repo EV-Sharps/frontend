@@ -149,13 +149,30 @@
     const missing = values.length - dates.length;
     return `Source updated: ${first}${first === last ? '' : ` – ${last}`}${values.length > 1 ? ` · ${dates.length} books` : ''}${missing ? ` · ${missing} undated` : ''}`;
   }
-  function append(role, content, sources = []) {
+  function append(role, content, sources = [], charts = []) {
     const article = document.createElement('article');
     article.className = 'assistant-message'; article.dataset.role = role;
     const heading = document.createElement('h2'); heading.textContent = role === 'user' ? 'You' : '+EV Sharps';
     const text = role === 'assistant' ? formattedAnswer(content) : document.createElement('p');
     if (role !== 'assistant') text.textContent = content;
     article.append(heading, text);
+    if (role === 'assistant') {
+      for (const chart of charts.slice(0, 3)) {
+        // Only bounded PNGs returned by the API are accepted, never model-provided URLs or HTML.
+        if (chart?.mimeType !== 'image/png' || typeof chart.data !== 'string' || chart.data.length > 699052
+          || chart.data.length % 4 !== 0 || !/^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(chart.data)) continue;
+        const figure = document.createElement('figure'), image = document.createElement('img');
+        figure.className = 'assistant-chart';
+        image.src = `data:image/png;base64,${chart.data}`;
+        image.alt = typeof chart.alt === 'string' ? chart.alt.slice(0, 350) : 'Recorded sportsbook price history';
+        image.width = 1120; image.height = 640; image.loading = 'lazy'; image.decoding = 'async';
+        const caption = document.createElement('figcaption'), label = document.createElement('span'), download = document.createElement('a');
+        label.textContent = typeof chart.caption === 'string' ? chart.caption.slice(0, 600) : 'Recorded prices. Times shown in Eastern time.';
+        download.href = image.src; download.download = `ev-sharps-price-history-${article.querySelectorAll('.assistant-chart').length + 1}.png`;
+        download.textContent = 'Download graph';
+        caption.append(label, download); figure.append(image, caption); article.append(figure);
+      }
+    }
     if (role === 'assistant' && sources.length) {
       const links = document.createElement('div'); links.className = 'assistant-sources';
       links.setAttribute('aria-label', 'Sources');
@@ -227,7 +244,7 @@
         throw new Error(data.error || 'Unable to answer right now. Please try again.');
       }
       if (typeof data.answer !== 'string' || !data.answer.trim()) throw new Error('No answer was returned. Please try again.');
-      append('assistant', data.answer, Array.isArray(data.sources) ? data.sources : []);
+      append('assistant', data.answer, Array.isArray(data.sources) ? data.sources : [], Array.isArray(data.charts) ? data.charts : []);
       history = [...messages, { role: 'assistant', content: data.answer.slice(0, 2500) }];
       $('assistant-allowance').textContent = Number.isInteger(data.remaining_today) ? `${data.remaining_today} questions left today` : '';
       status('');

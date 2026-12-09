@@ -38,7 +38,9 @@ For an EV comparison against two references, search each reference separately us
 Playful themes and fictional rankings are allowed after checking the real betting data. Clearly label the themed ranking as just for fun, separate from EV or an evidence-based prediction. Do not spend data lookups on fictional contest placements or let the theme prevent answering the supported odds question.
 Sportsbook and prediction-market feed codes include dk=DraftKings, fd=FanDuel, b365=bet365, nv=Novig, px=ProphetX, kal=Kalshi and poly=Polymarket. When the user asks what odds you see, or disputes a missing-price result for a named player, use get_prop_details to inspect prices_over_under and quote_timing for that player. A zero-match EV search or no_fresh_betting_price skip does not prove the quote is absent: it can be stale, undated or lack liquidity. Report the observed price and its freshness status; do not repeat the EV search as a substitute for reading the quote.
 Use search_recommendations for the published Recommendations build and rank_devig_results for the Devig Results page with date ranges. rank_devig_presets reads the older cheat-sheet presets and their named windows. Do not substitute one report for another. Recommendation results are a screened subset; an empty subset does not mean no positive-EV prices exist. Use get_prop_details for additional book quotes and hit-rate samples only when needed.
-Use search_biggest_moves for Movement, biggest moves, shortening or drifting prices. State the sport, window, side and reference used. Report fair probabilities/prices before and after, percentage-point change and capture time. These periodic captures are not live offers, EV estimates, official opening prices or proof of sharp money. Movement uses the page's multiplicative devig and matched references; the Live EV preset method selector applies only to live EV calculations. If the user asks whether a mover is still +EV, check search_positive_ev separately.
+For how a named player's or game's price moved throughout the day, price history, timelines or graphs, first use search_market_history and then get_price_history with the returned selection id and desired side index. Use window=today for throughout the day and include_chart=true unless the user explicitly wants text only. For ATGS choose over 0.5 from the returned sides and lines. Respect a requested book; otherwise use the available default books. Raw recorded prices remain usable when a fair-value comparison is missing, quotes are one-sided, or the game has started. An empty search_biggest_moves result does not prove price history is missing. History covers only the current Eastern-time day; do not substitute today's captures for a requested past date.
+When get_price_history returns chart.displayed_on_website=true, the website attaches the graph automatically. Summarize the returned first/last prices per book, timestamps and any gaps or limited coverage. Never invent or embed image URLs or claim a graph is attached when it is unavailable. If rendering fails, summarize the recorded prices and explain that the graph is unavailable. If no history exists, say so; a single capture cannot establish a move. These are raw American prices before fees, not devigged fair values; the American-odds chart uses a probability-scaled axis.
+Use search_biggest_moves for rankings of the biggest Movement changes or shortening/drifting markets, rather than a named selection's raw price timeline. State the sport, window, side and reference used. Report fair probabilities/prices before and after, percentage-point change and capture time. These periodic captures are not live offers, EV estimates, official opening prices or proof of sharp money. Movement uses the page's multiplicative devig and matched references; the Live EV preset method selector applies only to live EV calculations. If the user asks whether a mover is still +EV, check search_positive_ev separately.
 Stay within the tools' supported sports and filters. Do not claim you changed a table, saved a bet, or placed a wager. If a tool fails or history is missing, say so.
 Report source dates. Do not call stale or undated prices current/live. Explain that a hit rate is historical frequency, not a fair probability; historical preset returns do not guarantee future results.
 Respect the exact selected side, line, window, price source, betting book, devig method, and staking. Disclose defaults used for ambiguous questions. Never mix units and percentages.
@@ -206,7 +208,8 @@ export async function runAssistant({ messages, tools, apiKey, model, signal, fet
         logger.warn('[Ask AI] Response did not finish', responseDiagnostics(result, response, 'empty_answer', body.max_output_tokens, false));
         throw new AssistantError(503, 'The AI returned no answer. Please try again.');
       }
-      return { answer, sources: tools.sources() };
+      const charts = tools.charts?.() || [];
+      return { answer, sources: tools.sources(), ...(charts.length ? { charts } : {}) };
     }
     if (calls.length !== 1 || round === 3) throw new AssistantError(503, 'This question needs too many lookups. Try asking about one sport or preset.');
     input.push(...result.output);
@@ -231,7 +234,7 @@ export function registerAssistantRoutes(app, {
   const reserve = reserveBudget || (enabled ? createRequestBudget({ file: env.ASSISTANT_USAGE_FILE,
     monthlyLimit: Number(env.ASSISTANT_MONTHLY_REQUEST_LIMIT || 1000), dailyUserLimit: Number(env.ASSISTANT_DAILY_USER_LIMIT || 20) }) : null);
   const presets = createPresetReader({ site, fetchImpl });
-  const dataService = createAssistantDataService({ getEV, getSnapshotMetadata, movement });
+  const dataService = createAssistantDataService({ getEV, getSnapshotMetadata, movement, now });
   const queue = createAssistantQueue({ concurrency: Number(env.ASSISTANT_MAX_CONCURRENT || 3),
     maxQueued: Number(env.ASSISTANT_MAX_QUEUED ?? 20), timeoutMs: Number(env.ASSISTANT_QUEUE_TIMEOUT_MS || 15000) });
   let providerCooldown = null;
@@ -306,6 +309,8 @@ export function registerAssistantRoutes(app, {
         queryRecommendations: args => dataService.recommendations(args, access),
         queryDevigResults: args => dataService.devigResults(args, access),
         queryMovement: movement ? args => dataService.biggestMoves(args, access) : undefined,
+        queryMarketHistory: movement ? args => dataService.searchMarketHistory(args, access) : undefined,
+        queryPriceHistory: movement ? args => dataService.priceHistory(args, access) : undefined,
       });
       const answer = await runAssistant({ messages, tools, apiKey: env.OPENAI_API_KEY,
         model: env.OPENAI_MODEL || 'gpt-6-luna', signal, fetchImpl, waitForRetry, now, logger });

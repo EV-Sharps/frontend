@@ -1,38 +1,29 @@
-// Regenerate from the editable vector: node scripts/build-favicons.mjs
+// Generate home-screen icons from the uploaded icon-512.png:
+// node scripts/build-favicons.mjs
+// favicon.ico and favicon-32.png are used as uploaded; keep their tab-sized artwork.
 // Uses the renderer already installed in assistant-backend; no fonts or network.
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 const require = createRequire(new URL('../assistant-backend/package.json', import.meta.url));
 const { Resvg } = require('@resvg/resvg-js');
 const root = new URL('../', import.meta.url);
-const svg = await readFile(new URL('favicon.svg', root), 'utf8');
-const render = (size, opaque = false) => new Resvg(svg, {
+const source = await readFile(new URL('icon-512.png', root));
+if (source.length < 24 ||
+    !source.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ||
+    source.readUInt32BE(16) !== 512 || source.readUInt32BE(20) !== 512) {
+  throw new Error('icon-512.png must be a 512x512 PNG.');
+}
+const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><image width="512" height="512" href="data:image/png;base64,${source.toString('base64')}"/></svg>`;
+const render = size => new Resvg(svg, {
   fitTo: { mode: 'width', value: size },
-  ...(opaque ? { background: '#101827' } : {}),
+  background: '#000000',
 }).render().asPng();
 
-// An ICO directory containing PNG images at native tab sizes.
-const sizes = [16, 32, 48], images = sizes.map(size => render(size));
-const header = Buffer.alloc(6 + 16 * images.length);
-header.writeUInt16LE(1, 2);
-header.writeUInt16LE(images.length, 4);
-let offset = header.length;
-images.forEach((png, index) => {
-  const entry = 6 + 16 * index;
-  header[entry] = header[entry + 1] = sizes[index];
-  header.writeUInt16LE(1, entry + 4);
-  header.writeUInt16LE(32, entry + 6);
-  header.writeUInt32LE(png.length, entry + 8);
-  header.writeUInt32LE(offset, entry + 12);
-  offset += png.length;
-});
 await mkdir(new URL('assets/brand/', root), { recursive: true });
 const files = [
-  ['favicon.ico', Buffer.concat([header, ...images])],
-  ['favicon-32x32.png', images[1]],
-  ['apple-touch-icon.png', render(180, true)],
-  ['assets/brand/icon-192.png', render(192, true)],
-  ['assets/brand/icon-512.png', render(512, true)],
+  ['apple-touch-icon.png', render(180)],
+  ['assets/brand/icon-192.png', render(192)],
+  ['assets/brand/icon-512.png', source],
 ];
 for (const [name, bytes] of files) {
   await writeFile(new URL(name, root), bytes);

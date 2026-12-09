@@ -13,6 +13,16 @@ revoke all on evsharps_connector.clients from public, anon, authenticated;
 grant usage on schema evsharps_connector to supabase_auth_admin;
 grant select on evsharps_connector.clients to supabase_auth_admin;
 
+-- The hook runs as supabase_auth_admin, which does not bypass RLS. A table
+-- SELECT grant alone cannot expose registered clients when RLS is enabled.
+alter table evsharps_connector.clients enable row level security;
+drop policy if exists evsharps_auth_read_clients on evsharps_connector.clients;
+create policy evsharps_auth_read_clients
+  on evsharps_connector.clients
+  for select
+  to supabase_auth_admin
+  using (true);
+
 -- Deliberately do NOT grant this role to authenticator, anon or authenticated.
 -- A connector JWT cannot assume a database role through the Supabase Data API.
 do $$ begin

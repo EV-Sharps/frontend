@@ -341,7 +341,7 @@
 
 <div class="header">
 	<h1>Prop Betting Performance</h1>
-	<p>Data tracked: Nov 11th, 2025 - <span id="record-end-date">Apr 12th, 2026</span></p>
+	<p>Data tracked: Nov 11th, 2025 - <span id="record-end-date">Loading…</span></p>
 </div>
 
 <div class="controls">
@@ -466,7 +466,7 @@
 	<button class="btn-ctrl" onclick="toggleAll(false)">Collapse All</button>
 </div>
 
-<p id="cheat-record-status" role="status" hidden></p>
+<p id="cheat-record-status" role="status">Loading records…</p>
 <div class="dashboard" id="dashboard">
 </div>
 
@@ -493,22 +493,87 @@
 
 <script type="text/javascript" src="shared.js"></script>
 <script type="text/javascript" src="auth.js"></script>
-<script type="text/javascript" src="record.js"></script>
 <script>
 	PAGE = "cheat";
 	parseURLParams();
 
-	let RECORD_ALL = RECORD;
-	let RECORD_LONG_TMP = null;
+	// Keep just the active sport in memory. Decoding runs off the UI thread.
+	let RECORD = {};
+	let recordLoadState = 'loading';
+	let recordWorker = null;
+	let recordTimer = null;
+	const cardEntries = new WeakMap();
 
-	// Set end date from RECORD_UPD
-	try {
-		if (typeof RECORD_UPD !== 'undefined' && RECORD_UPD) {
-			const d = new Date(RECORD_UPD);
-			const label = d.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-			document.getElementById('record-end-date').textContent = label;
+	function setRecordStatus(message, retry = false) {
+		const status = document.getElementById('cheat-record-status');
+		status.replaceChildren(document.createTextNode(message));
+		status.hidden = !message;
+		if (retry) {
+			const button = document.createElement('button');
+			button.type = 'button';
+			button.className = 'btn-ctrl';
+			button.textContent = 'Retry';
+			button.addEventListener('click', loadCheatRecords);
+			status.append(' ', button);
 		}
-	} catch(e) {}
+	}
+
+	function stopRecordWorker() {
+		clearTimeout(recordTimer);
+		recordTimer = null;
+		recordWorker?.terminate();
+		recordWorker = null;
+	}
+
+	function loadCheatRecords() {
+		stopRecordWorker();
+		RECORD = {};
+		recordLoadState = 'loading';
+		document.getElementById('dashboard').replaceChildren();
+		document.querySelector('.matrix-table')?.parentElement.remove();
+		const sport = SPORT;
+		const label = selSport.selectedOptions[0].textContent;
+		setRecordStatus(`Loading ${label} records…`);
+		document.getElementById('record-end-date').textContent = 'Loading…';
+		initFilters();
+		renderDashboard();
+		const fail = error => {
+			stopRecordWorker();
+			recordLoadState = 'error';
+			document.getElementById('record-end-date').textContent = 'Unavailable';
+			setRecordStatus(`Could not load ${label} records. Check your connection and try again.`, true);
+			console.warn('Cheat Sheets records failed to load:', error);
+		};
+		try {
+			const worker = new Worker('cheat-record-worker.js?v=20261208-1');
+			recordWorker = worker;
+			worker.onmessage = ({ data }) => {
+				if (recordWorker !== worker) return;
+				if (data.error) { fail(data.error); return; }
+				stopRecordWorker();
+				RECORD = { [sport]: data.records };
+				recordLoadState = 'ready';
+				const date = data.updated ? new Date(data.updated) : null;
+				document.getElementById('record-end-date').textContent = date && Number.isFinite(date.getTime())
+					? date.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Unavailable';
+				initFilters();
+				renderDashboard();
+			};
+			worker.onerror = event => {
+				event.preventDefault();
+				if (recordWorker === worker) fail(event.message);
+			};
+			recordTimer = setTimeout(() => {
+				if (recordWorker === worker) fail('Record download timed out');
+			}, 30000);
+			worker.postMessage({ sport, longshots: selOddsType.value === 'longshots' });
+		} catch (error) { fail(error.message); }
+	}
+
+	window.addEventListener('pagehide', stopRecordWorker);
+	window.addEventListener('pageshow', () => {
+		if (recordLoadState === 'loading' && !recordWorker) loadCheatRecords();
+	});
 
 	const selMethod = document.getElementById('method-select');
 	const initialMethod = new URLSearchParams(window.location.search).get('method');
@@ -516,35 +581,19 @@
 	selMethod.value = METHOD;
 
 	const selSport = document.getElementById('selSport');
-	selSport.value = SPORT || 'nba';
+	if (![...selSport.options].some(option => option.value === SPORT)) SPORT = 'nba';
+	selSport.value = SPORT;
 	selSport.addEventListener('change', () => {
 		SPORT = selSport.value;
 		const params = new URLSearchParams(window.location.search);
 		params.set("sport", SPORT);
 		const newUrl = `${window.location.pathname}?${params.toString()}`;
 		history.pushState({}, '', newUrl);
-		initFilters();
-		renderDashboard();
+		loadCheatRecords();
 	});
 
 	const selOddsType = document.getElementById('odds-type');
-	selOddsType.addEventListener('change', () => {
-		if (selOddsType.value === 'longshots' && !RECORD_LONG_TMP) {
-			const script = document.createElement('script');
-			script.src = 'record_long.js';
-			script.onload = () => {
-				RECORD_LONG_TMP = RECORD_LONG;
-				RECORD = RECORD_LONG;
-				initFilters();
-				renderDashboard();
-			};
-			document.head.appendChild(script);
-		} else {
-			RECORD = selOddsType.value === 'longshots' ? RECORD_LONG_TMP : RECORD_ALL;
-			initFilters();
-			renderDashboard();
-		}
-	});
+	selOddsType.addEventListener('change', loadCheatRecords);
 
 	const BEST = {
 			"fd": ["reb-circa", "reb-dk", "reb-pn+circa+hr", "3ptm-pn+dk", "3ptm-pn", "3ptm-espn", "3ptm-circa", "ast-circa", "ast-espn+hr", "blk-hr", "blk-mgm", "pts-circa", "pts-dk+espn", "pts+ast-dk+espn", "pts+reb-espn", "reb+ast-dk+espn", "reb+ast-hr", "stl-espn", "stl-dk", "blk-hr", "blk-mgm", "pts+reb+sat-pn+espn+hr"],
@@ -604,7 +653,7 @@
 		br: "BetRivers", hr: "Hard Rock", bv: "Bovada"
 	};
 	let books = ["best", "fd", "dk", "mgm", "espn", "cz", "fn", "b365", "br", "hr", "bv", "bol", "kal"];
-		for (bookName of books) {
+		for (const bookName of books) {
 			const bookData = {...data[bookName]};
 			const filteredLines = Object.entries(bookData)
 				.map(([key, stats]) => {
@@ -627,7 +676,7 @@
 				? Math.round(filteredLines.slice(0, 5).reduce((s, l) => s + (l.r || 0), 0) / Math.min(filteredLines.length, 5))
 				: null;
 
-			let entriesHtml = filteredLines.map(line => {
+			const renderEntry = line => {
 				let val = line[unitKey];
 				if (!line || !val) return;
 
@@ -649,7 +698,11 @@
 						${val ? (val >= 0 ? "+" : "") + (!isProfit ? `${val}%` : `${val.toFixed(1)}u`) : ''}
 					</span>
 				</div>
-			`}).join('');
+			`;
+			};
+			// Hidden rows are built when expanded, keeping initial mobile DOM small.
+			const entriesHtml = filteredLines.filter(line => line[unitKey]).slice(0, 6).map(renderEntry).join('');
+			cardEntries.set(card, () => filteredLines.map(renderEntry).join(''));
 
 			card.innerHTML = `
 				<div class="card-head" onclick="toggleCard(this.parentElement)">
@@ -665,13 +718,13 @@
 			
 			dashboard.appendChild(card);
 
-			card.querySelectorAll('.map-link').forEach(el => {
-                el.addEventListener('click', (ev) => {
-                    ev.stopPropagation();
-                    const url = `/heatmap${HTML}?sport=${encodeURIComponent(SPORT)}&prop=${encodeURIComponent(el.dataset.prop||'')}&book=${encodeURIComponent(el.dataset.book||'')}&devig=${encodeURIComponent(el.dataset.devig||'')}&method=${encodeURIComponent(METHOD)}`;
-                    window.open(url, '_blank', 'noopener');
-                });
-            });
+			card.addEventListener('click', ev => {
+				const el = ev.target.closest('.map-link');
+				if (!el) return;
+				ev.stopPropagation();
+				const url = `/heatmap${HTML}?sport=${encodeURIComponent(SPORT)}&prop=${encodeURIComponent(el.dataset.prop||'')}&book=${encodeURIComponent(el.dataset.book||'')}&devig=${encodeURIComponent(el.dataset.devig||'')}&method=${encodeURIComponent(METHOD)}`;
+				window.open(url, '_blank', 'noopener');
+			});
 		}
 	}
 
@@ -817,7 +870,16 @@
 		container.insertAdjacentHTML('beforeend', tableHtml);
 	}
 
+	function fillCard(card) {
+		const render = cardEntries.get(card);
+		if (render) {
+			card.querySelector('.card-content').innerHTML = render();
+			cardEntries.delete(card);
+		}
+	}
+
 	function toggleCard(card) {
+		if (!card.classList.contains('expanded')) fillCard(card);
 		card.classList.toggle('expanded');
 		const btn = card.querySelector('.expand-btn');
 		btn.textContent = card.classList.contains('expanded') ? 'Show Less' : 'Show More';
@@ -827,6 +889,7 @@
 		const cards = document.querySelectorAll('.book-card');
 		cards.forEach(card => {
 			if (expand) {
+				fillCard(card);
 				card.classList.add('expanded');
 			} else {
 				card.classList.remove('expanded');
@@ -841,9 +904,9 @@
 		const props = new Set();
 
 		RES = RECORD[SPORT]?.[METHOD || "worst"] || {};
-		const status = document.getElementById('cheat-record-status');
-		status.hidden = Object.keys(RES).length > 0;
-		status.textContent = status.hidden ? '' : `${selMethod.selectedOptions[0].textContent} records are not available for the selected sport and odds yet. Choose another method or sport.`;
+		if (recordLoadState === 'ready') {
+			setRecordStatus(Object.keys(RES).length ? '' : `${selMethod.selectedOptions[0].textContent} records are not available for the selected sport and odds yet. Choose another method or sport.`);
+		}
 
 		Object.values(RES).forEach(book => {
 			Object.keys(book).forEach(key => {
@@ -903,8 +966,7 @@
 		renderDashboard();
 	});
 
-	initFilters();
-	renderDashboard();
+	loadCheatRecords();
 </script>
 <script type="text/javascript" src="filter.js"></script>
 </body>

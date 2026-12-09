@@ -162,6 +162,12 @@ JWTs, API keys, service credentials or browser cookies into an app.
    user-supplied redirect URLs. Require PKCE; choose the supported authentication
    method for that client (public/none with PKCE if supported, otherwise a
    confidential client with its secret stored only in the platform settings).
+   The current EV Sharps ChatGPT connection sends its credentials using
+   `client_secret_post`; set that client's **Token Endpoint Auth Method** to
+   `client_secret_post` in Supabase. Its confidential default,
+   `client_secret_basic`, does not match this connection's requests. Match each
+   other client's actual method separately; keep the ChatGPT secret in its OAuth
+   settings and leave **Public Client** off for this registration.
    Request only `openid`. Supabase does not currently support arbitrary custom
    OAuth scopes; read-only permission is enforced by this dedicated resource.
 4. Review and run `assistant-mcp-hook.sql` in the test project. It includes the
@@ -229,6 +235,53 @@ allowlist and token hook above must be configured before account linking works.
 
 Reaching the consent page only verifies the website session. The OAuth token
 exchange and the MCP server's token verification still have to succeed.
+
+If ChatGPT says it could not confirm the connection, inspect **Logs > Auth** in
+Supabase with **Pathname = /oauth/token**, all statuses included, during a fresh
+connection attempt. Plain text search only searches event messages. A successful
+hook on `/token` is a regular website session request and does not establish that
+the OAuth exchange worked.
+
+The error `client is registered for 'client_secret_basic' but 'client_secret_post'
+was used` identifies a client-authentication method mismatch before token issuance.
+Edit **Authentication > OAuth Apps > EV Sharps ChatGPT > Token Endpoint Auth
+Method** to `client_secret_post`, save, then start Connect again in the existing
+ChatGPT plugin. Preserve the client ID, secret and exact callback URI; recreating
+the plugin, changing signing keys or rerunning the token hook does not fix this
+method mismatch. See [Supabase's token authentication methods](https://supabase.com/docs/guides/auth/oauth-server/getting-started#token-endpoint-authentication-method).
+
+`OAuth client is not registered for EV Sharps` comes from the custom token hook:
+the requesting client's ID is absent from `evsharps_connector.clients`. Creating
+the Supabase OAuth app and setting Railway's allowlist do not populate this SQL
+registry. For the registered ChatGPT client above, run in the same Supabase project:
+
+```sql
+insert into evsharps_connector.clients (client_id, resource_url)
+values ('d90985a0-904d-4bbf-890d-590715ec23a1',
+        'https://api-production-3a3b.up.railway.app/mcp')
+on conflict (client_id) do update set resource_url = excluded.resource_url
+returning client_id, resource_url;
+```
+
+Confirm the returned row, then start a fresh connection. If the OAuth client was
+recreated, use its actual new ID in this registration, ChatGPT's OAuth settings,
+and `ASSISTANT_MCP_CLIENT_IDS` in Railway. The ID is the OAuth client ID, not a
+Supabase user ID; no client secret belongs in the SQL registry.
+
+If the same client row exists but the hook still reports it unregistered, run
+`assistant-mcp-diagnose.sql` using the SQL Editor's normal `postgres` role. It
+inspects the client row, grants to `supabase_auth_admin`, registry RLS policies
+and live hook definition. It does not switch roles: hosted projects can deny
+`SET ROLE supabase_auth_admin`. The row's visibility in the SQL Editor and the
+Auth role's SELECT grant alone do not establish that RLS lets the hook read it.
+
+If the diagnostic shows the registered row exists, `registry_rls_enabled = true`,
+`auth_role_bypasses_rls = false` and `registry_policies = []`, RLS hides the row
+from Auth even though the SQL Editor's table owner can see it. Run
+`assistant-mcp-fix-registry-rls.sql` as `postgres` in the SQL Editor, then start
+a fresh ChatGPT connection. This adds a SELECT policy for `supabase_auth_admin`
+only. The main setup script also includes this policy. Keep RLS enabled and keep
+the hook as security invoker; no role membership or user-access changes are needed.
 
 1. Check the public signing keys at
    `https://nkdhryqpiulrepmphwmt.supabase.co/auth/v1/.well-known/jwks.json`.

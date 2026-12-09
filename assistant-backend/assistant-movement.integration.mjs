@@ -47,12 +47,12 @@ test('biggest moves match the page ranking and omit started, stale, one-sided an
       points: [[(NOW - 120 * 60000) / 1000, { dk: [100, -120], fd: [100, -120] }],
         [(NOW - 70 * 60000) / 1000, { dk: [-130, 110], fd: [-130, 110] }]] }),
     selection(5, {}, [200, null], [100, null]), selection(6, {}, [100, -120], [100, -120]),
-    selection(7, { handicap: '1.5' })]);
+    selection(7, { handicap: '1.5' }), selection(8, { handicap: '2.5' })]);
   const f = fixture(raw), actual = await f.data.biggestMoves(args, access);
   const page = movement.movementResponse(movement.prepareMovement(raw, 'nhl'), movement.movementQuery({ sport: 'nhl' }), NOW);
   const expected = page.rows.filter(row => row.status === 'ok' && row.change_pp);
   assert.deepEqual(actual.rows.map(row => row.id), expected.map(row => row.id));
-  assert.deepEqual(actual.rows.map(row => row.id), [id(2), id(1)]);
+  assert.deepEqual(actual.rows.map(row => row.id), [id(2), id(1), id(7)]);
   actual.rows.forEach((row, index) => {
     assert.equal(row.change_percentage_points, Math.round(expected[index].change_pp * 100) / 100);
     assert.equal(row.current_fair_odds, expected[index].current_fair);

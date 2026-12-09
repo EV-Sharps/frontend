@@ -111,6 +111,8 @@ try:
                             row['reference_books'] = ['circa']
                         for index, ts in enumerate([row['first_at'], row['last_at']]):
                             prices = {'circa': None, 'pn': None, 'fd': None} if state['null_side'] else {'circa': 380-index*70, 'pn': 390-index*70, 'fd': 410-index*70}
+                            if row.get('test_prices') and not state['null_side']:
+                                prices = row['test_prices'][index]
                             data['points'].append(dict(ts=ts, prices=prices,
                                                       fair=None if raw_only else [400, 326][index],
                                                       probability=None if raw_only else [.2, .235][index]))
@@ -224,7 +226,7 @@ try:
         page.locator('#prop-options input[value="tb"]').check()
         page.clock.run_for(20)
         expect(page.locator('#catalog-rows .movement-play')).to_have_count(3)
-        assert state['requests'][-2].get('props') == 'hr,tb'
+        assert next(request for request in reversed(state['requests']) if 'id' not in request).get('props') == 'hr,tb'
         page.locator('#prop-summary').click()
         select_card(page, 2)
         expect(page.locator('#chart-subtitle')).to_contain_text('2.5')
@@ -312,6 +314,44 @@ try:
         expect(page.locator('#movement-content')).to_be_visible()
         page.fill('#player-search', '')
         page.clock.run_for(300)
+        page.evaluate('window.refreshMovement()')
+        expect(page.locator('#catalog-rows .movement-play')).to_have_count(5)
+
+        # NHL 2+ goals remain distinct from 1+ in the slate and raw chart, even
+        # without paired quotes. Older unsupported 3+ data is still hidden.
+        saved = deepcopy(state['payload'])
+        one = selection(21, 'seth jarvis', 'atgs', '0.5')
+        two = selection(22, 'seth jarvis', 'atgs', '1.5', None)
+        two.update(status='insufficient_fair_data', first_fair=None, current_fair=None,
+                   first_probability=None, current_probability=None, reference_books=[],
+                   test_prices=[{'fd': 2000}, {'fd': 1600}])
+        state['payload'].update(rows=[one, two, selection(23, 'seth jarvis', 'atgs', '2.5')],
+                                props=['atgs'])
+        page.select_option('#side-select', '0')
+        page.evaluate('window.refreshMovement()')
+        expect(page.locator('#catalog-rows .movement-play')).to_have_count(2)
+        expect(page.locator('#catalog-rows .movement-play').nth(0)).to_contain_text('goalscorer (1+)')
+        expect(page.locator('#catalog-rows .movement-play').nth(1)).to_contain_text('goalscorer (2+)')
+        for width in (1440, 390):
+            page.set_viewport_size({'width': width, 'height': 900})
+            select_card(page, 1)
+            expect(page.locator('#chart-subtitle')).to_contain_text('goalscorer (2+) · Yes')
+            page.locator('#book-options input[value="fd"]').check()
+            expect(page.locator('#chart-status')).to_contain_text('paired prices are missing')
+            page.wait_for_function("document.getElementById('movement-chart').data?.some(t => t.customdata?.some(p => p[1] === '+2,000'))")
+            assert state['requests'][-1]['id'] == f'{22:024x}'
+            assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+            select_card(page, 0)
+            expect(page.locator('#chart-subtitle')).to_contain_text('goalscorer (1+) · Yes')
+            assert state['requests'][-1]['id'] == f'{21:024x}'
+        page.set_viewport_size({'width': 1440, 'height': 1050})
+        state['null_side'] = True
+        page.select_option('#side-select', '1')
+        select_card(page, 1)
+        expect(page.locator('#chart-subtitle')).to_contain_text('goalscorer (2+) · No')
+        expect(page.locator('#chart-status')).to_contain_text('No captured prices for this side')
+        state['null_side'] = False
+        state['payload'] = saved
         page.evaluate('window.refreshMovement()')
         expect(page.locator('#catalog-rows .movement-play')).to_have_count(5)
 

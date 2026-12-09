@@ -48,6 +48,26 @@ test('history discovery includes main markets, filters before pagination, and ke
   assert.equal(props.total_matches, 205); assert.equal(props.rows.every(row => row.player), true);
   assert.equal(f.data.stats().snapshots.decodes, 1);
 });
+test('NHL 2+ history is discovered and graphed independently of the standard ATGS line', async () => {
+  const rows = [selection(1, { prop: 'atgs', handicap: '0.5' }),
+    selection(2, { prop: 'atgs', handicap: '1.5',
+      points: [[(NOW - 3600000) / 1000, { dk: [2000, null], fd: [1800, null] }],
+        [NOW / 1000, { dk: [1600, null], fd: [1700, null] }]] })];
+  const f = fixture(rows, 'nhl');
+  const found = await f.data.searchMarketHistory({ sport: 'nhl', market: 'atgs', search: 'example', window: 'today' }, access);
+  assert.equal(found.total_matches, 2);
+  const two = found.rows.find(row => row.lines_by_side[0] === 1.5);
+  assert.equal(two.id, id(2));
+  const chart = await f.data.priceHistory({ sport: 'nhl', id: two.id, side: 0, window: 'today' }, access);
+  assert.equal(chart.selection.line, 1.5);
+  assert.equal(chart.summaries.dk.first_price, 2000);
+  assert.equal(chart.summaries.dk.last_price, 1600);
+  assert.ok(priceHistorySvg(chart, chart.chart_points).includes('1.5'));
+  const standard = await f.data.priceHistory({ sport: 'nhl', id: id(1), side: 0, window: 'today' }, access);
+  assert.equal(standard.selection.line, 0.5);
+  assert.equal(standard.summaries.dk.first_price, 110);
+});
+
 test('raw history exactly matches Movement chart prices, quote withdrawals and carried timestamps', async () => {
   const f = fixture();
   const full = await f.data.priceHistory(detail({ books: ['dk', 'fd'] }), access);

@@ -21,7 +21,7 @@
     if (period) return `${periodNames[period[1]]} · ${propName(String(key).slice(period[0].length))}`;
     if (key === 'dd') return 'Double double';
     if (key === 'td' && ['nba', 'wnba', 'ncaab'].includes(SPORT)) return 'Triple double';
-    return key === 'atgs' && SPORT === 'nhl' ? 'Anytime goalscorer (1+)' : extraProps[key] || propNames[key] || title(key);
+    return key === 'atgs' && SPORT === 'nhl' ? 'Anytime goalscorer (1+ / 2+)' : extraProps[key] || propNames[key] || title(key);
   }
   function selectionName(row) {
     if (row.player) return title(row.player);
@@ -65,13 +65,16 @@
   }
   function sideName(row) { return row.side_labels?.[row.side] || `Side ${Number(row.side || 0) + 1}`; }
   function marketName(row) {
+    if (SPORT === 'nhl' && row.prop === 'atgs' && finite(row.handicap) && [.5, 1.5].includes(Number(row.handicap)) && [0, 1].includes(Number(row.side))) {
+      return `Anytime goalscorer (${Number(row.handicap) + .5}+) · ${Number(row.side) === 1 ? 'No' : 'Yes'}`;
+    }
     const binary = ['atgs', 'attd', 'anytime_td', 'dd'].includes(row.prop) || (row.prop === 'td' && ['nba', 'wnba', 'ncaab'].includes(SPORT));
     if (binary && finite(row.handicap) && Number(row.handicap) === .5 && [0, 1].includes(Number(row.side))) return `${propName(row.prop)} · ${Number(row.side) === 1 ? 'No' : 'Yes'}`;
     const hasLine = row.handicap !== '' && row.handicap !== null && row.handicap !== undefined;
     const line = String(row.prop).includes('spread') && Number(row.side) === 1 && finite(row.handicap) ? -Number(row.handicap) : row.handicap;
     return `${propName(row.prop)} · ${title(sideName(row))}${hasLine ? ` ${line}` : ''}`;
   }
-  function visibleMarket(row) { return SPORT !== 'nhl' || row.prop !== 'atgs' || (finite(row.handicap) && Number(row.handicap) === .5); }
+  function visibleMarket(row) { return SPORT !== 'nhl' || row.prop !== 'atgs' || (finite(row.handicap) && [.5, 1.5].includes(Number(row.handicap))); }
   function fairTime(row, endpoint) {
     const key = endpoint === 'first' ? 'first_fair_at' : 'current_fair_at';
     return key in row ? row[key] : finite(row[`${endpoint}_fair`]) ? row[endpoint === 'first' ? 'first_at' : 'last_at'] : null;
@@ -611,7 +614,7 @@
       if (resetDay() || data.day !== day || data.sport !== SPORT) { clearChart('Waiting for captures in this window.'); return; }
       if (data.window !== movementWindow) { clearChart('Chosen window is unavailable. Refresh after the movement service updates.'); return; }
       detail = data;
-      if (!data.selection || !visibleMarket(data.selection)) { clearChart(`${movementWindow === 'today' ? 'No recorded prices for this selection today.' : 'No recorded prices for this selection in this window. Try a wider window or Today.'}${SPORT === 'nhl' ? ' NHL anytime goalscorer history includes only the 0.5 line (1+ goal).' : ''}`); return; }
+      if (!data.selection || !visibleMarket(data.selection)) { clearChart(`${movementWindow === 'today' ? 'No recorded prices for this selection today.' : 'No recorded prices for this selection in this window. Try a wider window or Today.'}${SPORT === 'nhl' ? ' NHL anytime goalscorer history includes 0.5 (1+ goal) and 1.5 (2+ goals).' : ''}`); return; }
       await renderChart();
     } catch (error) {
       if (version === detailVersion) {
@@ -640,7 +643,7 @@
         clearRows(message); clearChart(message); notice('request-status', message); return;
       }
       const previousUpdate = catalog?.updated;
-      // Older API deployments may still return alternate ATGS lines. Keep their
+      // Older API deployments may still return unsupported ATGS lines. Keep their
       // server offsets for pagination; new payloads arrive filtered already.
       const originalRowCount = (data.rows || []).length;
       data.rows = (data.rows || []).filter(visibleMarket);
@@ -650,7 +653,7 @@
       $('updated').textContent = data.updated ? `Latest capture ${time(data.updated)} ET` : 'Waiting for first capture';
       const interval = Number(data.interval_minutes) || 30;
       $('day-note').textContent = `Captured pre-game prices · About every ${interval} minutes · Not live odds · Resets at midnight Eastern`;
-      $('capture-methodology').textContent = `History starts with the first observed pre-game capture today, not a sportsbook’s official opening price. New captures are recorded about every ${interval} minutes. Each handicap is tracked separately; NHL anytime goalscorer includes only 0.5 (1+ goal). Fair timestamps mark usable paired prices, which may begin after the first raw capture. History resets at midnight Eastern. Captures older than ${Number(data.max_age_minutes) || 60} minutes and started games are excluded from current mover rankings; their recorded charts remain available today.`;
+      $('capture-methodology').textContent = `History starts with the first observed pre-game capture today, not a sportsbook’s official opening price. New captures are recorded about every ${interval} minutes. Each handicap is tracked separately; NHL anytime goalscorer includes 0.5 (1+ goal) and 1.5 (2+ goals). Fair timestamps mark usable paired prices, which may begin after the first raw capture. History resets at midnight Eastern. Captures older than ${Number(data.max_age_minutes) || 60} minutes and started games are excluded from current mover rankings; their recorded charts remain available today.`;
       notice('request-status', data.status === 'stale' ? 'The latest capture is out of date. Showing recorded history while waiting for a new capture.' : data.status === 'awaiting_today' ? 'Waiting for today’s first capture. Yesterday’s history has been cleared.' : '');
       const rows = data.rows || [];
       const chosen = rows.find(row => row.id === selectedId) || rows.find(row => finite(usableMove(row))) || rows[0];

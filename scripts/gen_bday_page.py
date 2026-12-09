@@ -329,10 +329,10 @@ html = f"""<!doctype html>
   .waffle-tip .tip-detail {{ color: var(--muted); }}
   .waffle-tip.hit .tip-detail {{ color: var(--green); }}
 </style>
-<link rel="icon" type="image/x-icon" sizes="16x16 32x32 48x48" href="/favicon.ico?v=20261208-2">
-<link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg?v=20261208-2">
-<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261208-2">
-<link rel="manifest" href="/site.webmanifest?v=20261208-2">
+<link rel="icon" type="image/x-icon" sizes="16x16 32x32 48x48" href="/favicon.ico?v=20261208-3">
+<link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg?v=20261208-3">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261208-3">
+<link rel="manifest" href="/site.webmanifest?v=20261208-3">
 </head>
 <body>
 <div class="wrap">

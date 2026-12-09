@@ -2,7 +2,7 @@ import { McpServer, InMemoryTransport } from '@modelcontextprotocol/server';
 import { Client } from '@modelcontextprotocol/client';
 import { z } from 'zod';
 import { marketCode, oddsDataset, feedClock, gameTiming, searchPositiveEV, bettingBookCode, BETTING_BOOK_NAMES,
-  referenceBookCode, REFERENCE_BOOK_NAMES, REFERENCE_BOOK_LABELS, quoteTiming } from './assistant-odds.mjs';
+  normalizeEVArgs, referenceSpec, referenceUpdates, availableReferenceBooks, DevigInputError, quoteTiming } from './assistant-odds.mjs';
 import { ODDS_SPORTS, HISTORY_SPORTS, MOVEMENT_SPORTS, MOVEMENT_WINDOWS, DATASETS, oddsDatasets } from './assistant-datasets.mjs';
 import { selectOddsRows } from './assistant-cache.mjs';
 import { registerMarketTools } from './assistant-market-tools.mjs';
@@ -96,7 +96,8 @@ export function createAssistantMcpServer({ readOdds, readPresets, queryPositiveE
         const text = JSON.stringify(data);
         if (Buffer.byteLength(text) > maxTextBytes) throw new Error('Tool result is too large');
         return { content: [{ type: 'text', text }, ...(multimodal ? result.content : [])], structuredContent: data };
-      } catch (_) {
+      } catch (error) {
+        if (error instanceof DevigInputError) return { isError: true, content: [{ type: 'text', text: error.message }] };
         return { isError: true, content: [{ type: 'text', text: 'This dataset is temporarily unavailable. Do not invent results; ask the user to try again.' }] };
       }
     });
@@ -133,21 +134,28 @@ export function createAssistantMcpServer({ readOdds, readPresets, queryPositiveE
       builds: loaded.map(({ feed, dataset }) => ({ dataset, ...feed.snapshot, rows: feed.data.length })),
       unavailable_datasets: datasets.filter((_, i) => reports[i].status === 'rejected'),
       ...feedClock(now()),
-      preset_methods: methods, reference_books: REFERENCE_BOOK_LABELS,
+      preset_methods: methods, reference_books: availableReferenceBooks({ data: loaded.flatMap(({ feed }) => feed.data) }),
+      reference_books_by_market: Object.fromEntries([...new Set(loaded.flatMap(({ feed }) => feed.data.filter(row => row.player).map(row => row.prop)))].filter(Boolean)
+        .map(prop => [prop, Object.keys(availableReferenceBooks({ data: loaded.flatMap(({ feed }) => feed.data) }, prop))])),
+      devig_inputs: { blends: true, custom_weights: true, one_sided: ['site', 'exclude'], reference_policy: ['available', 'all'] },
       note: 'Some sports or price sources have no records for particular methods.' };
   });
-  tool('search_positive_ev', 'Calculate positive EV for supported sports player props against Circa, Pinnacle (pn), Novig (nv), Kalshi (kal), Polymarket (poly) or ProphetX (px), with betting_book=best unless specified. Scoring markets atgs/attd/hr default to over (to score); request under/either only if asked. Other markets default to either side. NFL yards: pass_yd/rush_yd/rec_yd; receptions=rec. MLB strikeouts=k. Soccer shots=shots, shots on target=sot; NHL shots=sog. Discover other codes with get_available_markets. Uses raw two-sided reference odds, site devig math and fee-adjusted betting offers; default worst is minimum power/multiplicative/additive. Only upcoming games, half-point player props and quotes under 10 minutes old qualify. Trust tool time checks. Missing prediction-market quotes mean no qualifying data, not an unsupported reference. Team markets are excluded.', z.object({
+  tool('search_positive_ev', 'Calculate player-prop EV against ANY reference code present in bookOdds, including ESPN/theScore (espn), sportsbooks and prediction markets. reference_book accepts a single code or a + separated blend, e.g. circa+pn+espn; optional reference_weights are positional, default equal. Saved syntax circa+pn+espn;2+2+1 is also accepted. Discover actual codes with get_available_markets. Devig each book then weight fair probabilities; worst is minimum power/multiplicative/additive per book. one_sided=site follows website estimates and labels assumptions; exclude requires paired quotes. reference_policy=available renormalizes usable references and reports omissions; all requires every positive-weight reference. Scorers atgs/attd/hr default over, other props either. Betting offers include site fees. Only upcoming half-point player props and quotes under 10 minutes qualify. Missing data does not make a book unsupported. Use next_offset to retrieve more matches. Return tool EV, not a manually reconstructed blend.', z.object({
     sport: z.enum(ODDS_SPORTS), prop: z.string().min(1).max(40),
-    reference_book: z.enum(REFERENCE_BOOK_NAMES).describe('Reference used to estimate fair probability. Accepts feed codes or full-name aliases; prediction markets nv, kal, poly and px are supported.'),
+    reference_book: z.string().trim().min(1).max(800).describe('Any bookOdds code or + separated blend, e.g. espn or circa+pn+espn. Full-name aliases and saved book+book;weight+weight syntax accepted.'),
+    reference_weights: z.array(z.number().min(0).max(1000000)).min(1).max(24).optional().describe('Weights in reference-book order; omitted means equal. Zero disables that reference. Do not combine with inline weights.'),
+    one_sided: z.enum(['site', 'exclude']).default('site').describe('site matches website one-sided estimates, explicitly labeled; exclude requires paired prices.'),
+    reference_policy: z.enum(['available', 'all']).default('available').describe('available reweights usable references and reports omissions; all requires every positive-weight reference.'),
     betting_book: z.enum(BETTING_BOOK_NAMES).default('best').describe('Betting sportsbook: dk = DraftKings, fd = FanDuel. Full-name aliases are normalized to feed codes.'),
     player: z.string().max(80).optional(), side: z.enum(['over', 'under', 'either']).optional(),
     method: z.enum(methods).default('worst'), minimum_ev: z.number().min(0).max(100).default(0),
     limit: z.number().int().min(1).max(15).default(8),
+    offset: z.number().int().min(0).max(100000).default(0),
   }), async args => {
     args.prop = marketCode(args.prop, args.sport);
     args.side ||= ['atgs', 'attd', 'hr'].includes(args.prop) ? 'over' : 'either';
-    args.reference_book = referenceBookCode(args.reference_book);
-    args.betting_book = bettingBookCode(args.betting_book);
+    args = normalizeEVArgs(args);
+    const spec = referenceSpec(args);
     let report, updates;
     if (queryPositiveEV) {
       report = await queryPositiveEV(args);
@@ -155,13 +163,15 @@ export function createAssistantMcpServer({ readOdds, readPresets, queryPositiveE
     } else {
       const feed = await loadFeed(args.sport, args.prop);
       report = searchPositiveEV(feed, args, now());
-      updates = { [args.reference_book]: typeof feed.updated === 'object' ? feed.updated?.[args.reference_book] : feed.updated };
+      updates = referenceUpdates(feed, args);
       for (const row of report.rows) updates[row.betting_book] = row.updated_at;
     }
     const params = new URLSearchParams({ prop: args.prop, devig: args.reference_book, method: args.method });
+    if (spec.books.length > 1) params.set('weight', spec.weights.map(weight => weight.toLocaleString('en-US', { useGrouping: false, maximumSignificantDigits: 21 })).join('-'));
+    if (args.reference_policy === 'all') params.set('required', spec.books.filter((_, i) => spec.weights[i] > 0).join(','));
     if (args.betting_book !== 'best') params.set('book', args.betting_book);
     if (args.side !== 'either') params.set('ou', args.side === 'under' ? 'u' : 'o');
-    return { ...report, source: source(`${args.sport.toUpperCase()} ${args.prop.toUpperCase()} vs ${REFERENCE_BOOK_LABELS[args.reference_book]}`,
+    return { ...report, source: source(`${args.sport.toUpperCase()} ${args.prop.toUpperCase()} vs ${spec.label}`,
       `${DATASETS[oddsDataset(args.sport, args.prop)].page}?${params}`, updates) };
   });
   if (queryMovement) tool('search_biggest_moves', 'Rank the biggest moves from the Movement page for one sport. Uses absolute fair-probability change in percentage points, not EV or American-odds differences. Defaults: last 6h, sportsbook consensus, side 0 (first market side, usually over/yes), either direction. Supports 1h/3h/6h/12h/today, named sportsbook references (pn=Pinnacle), markets, players/teams and games. Consensus uses matched paired sportsbook quotes and multiplicative devig. Captures are periodic, usually 30 minutes apart; started games and captures older than 60 minutes are excluded. This is captured price movement, not live offered prices or proof of sharp money. Use the current EV tool separately when asked whether a move is still +EV.', z.object({
@@ -198,7 +208,7 @@ export function createAssistantMcpServer({ readOdds, readPresets, queryPositiveE
         hit_rates: Object.fromEntries(periods.map(period => [period, { percent: hitRate(row, period, args.sport), sample: row.hitRates?.[period]?.t ?? null }])) })),
       source: source(`${args.sport.toUpperCase()} ${args.prop.toUpperCase()}`, DATASETS[oddsDataset(args.sport, args.prop)].page, feed.updated) };
   });
-  if (queryRecommendations) tool('search_recommendations', 'Search the published Recommendations EV build across its sports. Returns its screened subset, with quote freshness and start-time buffer rechecked now. Sorts by floor EV then EV. An empty recommendation list does not mean there are no +EV offers; use search_positive_ev for a Circa/Pinnacle comparison. Multiple books on the same play are alternatives.', z.object({
+  if (queryRecommendations) tool('search_recommendations', 'Search the published Recommendations EV build across its sports. Returns its screened subset, with quote freshness and start-time buffer rechecked now. Sorts by floor EV then EV. An empty recommendation list does not mean there are no +EV offers; use search_positive_ev for your chosen reference book or blend. Multiple books on the same play are alternatives.', z.object({
     sport: z.enum(MOVEMENT_SPORTS).optional(), book: z.string().regex(/^[a-z0-9_]+$/).max(20).optional(),
     prop: z.string().max(40).optional(), player: z.string().max(80).optional(),
     minimum_ev: z.number().min(0).max(100).default(0), limit: z.number().int().min(1).max(10).default(5),

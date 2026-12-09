@@ -1,6 +1,6 @@
 import { createSnapshotReader, createResultCache, selectOddsRows, stableKey } from './assistant-cache.mjs';
 import { datasetAccess, oddsDataset, marketCode, normalizeOddsFeed, HISTORY_SPORTS } from './assistant-datasets.mjs';
-import { searchPositiveEV, feedClock, feedTimestamp, MAX_QUOTE_AGE_MINUTES, bettingBookCode, referenceBookCode } from './assistant-odds.mjs';
+import { searchPositiveEV, feedClock, feedTimestamp, MAX_QUOTE_AGE_MINUTES, normalizeEVArgs, referenceUpdates } from './assistant-odds.mjs';
 import { searchRecommendations, rankDevigResults } from './assistant-reports.mjs';
 import { movementOptions, biggestMoves } from './assistant-movement.mjs';
 import { historySearchOptions, searchMarketHistory, priceHistory } from './assistant-price-history.mjs';
@@ -40,10 +40,9 @@ export function createAssistantDataService({ getEV, getSnapshotMetadata, movemen
       return biggestMoves(movement, data, options, now());
     },
     async positiveEV(args, { tier, signal } = {}) {
-      args = { ...args, prop: marketCode(args.prop, args.sport), reference_book: referenceBookCode(args.reference_book),
-        betting_book: bettingBookCode(args.betting_book) };
+      args = normalizeEVArgs({ ...args, prop: marketCode(args.prop, args.sport) });
       const feed = await readOdds({ ...args, tier, signal }), at = now();
-      const key = stableKey(['ev-v1', tier, feed.snapshot, args]);
+      const key = stableKey(['ev-v2-blends', tier, feed.snapshot, args]);
       let report = results.get(key);
       if (!report) {
         evCalculations++;
@@ -57,7 +56,7 @@ export function createAssistantDataService({ getEV, getSnapshotMetadata, movemen
           const ms = feedTimestamp(value);
           if (ms !== null) { boundary(ms - 60000); boundary(ms + MAX_QUOTE_AGE_MINUTES * 60000 + 1); }
         }
-        const updates = { [args.reference_book]: typeof feed.updated === 'object' ? feed.updated?.[args.reference_book] : feed.updated };
+        const updates = referenceUpdates(feed, args);
         for (const row of report.rows) updates[row.betting_book] = row.updated_at;
         report = { ...report, snapshot: feed.snapshot, source_updates: updates };
         results.set(key, report, expires);
@@ -65,7 +64,9 @@ export function createAssistantDataService({ getEV, getSnapshotMetadata, movemen
       // Cached calculations are reusable; displayed ages always use this request's clock.
       return { ...report, ...feedClock(at), rows: report.rows.map(row => ({ ...row,
         age_minutes: Math.round((at - Date.parse(row.updated_at)) / 6000) / 10,
-        reference_age_minutes: Math.round((at - Date.parse(row.reference_updated_at)) / 6000) / 10 })) };
+        reference_age_minutes: Math.round((at - Date.parse(row.reference_updated_at)) / 6000) / 10,
+        reference_details: row.reference_details.map(item => ({ ...item,
+          age_minutes: Math.round((at - Date.parse(item.updated_at)) / 6000) / 10 })) })) };
     },
     async recommendations(args, { tier, signal } = {}) {
       const report = await read('recommendations', tier, signal);

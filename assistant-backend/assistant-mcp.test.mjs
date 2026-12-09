@@ -153,6 +153,14 @@ test('real remote MCP client discovers sixteen read-only tools and calls the sha
   await client.connect(transport);
   const { tools } = await client.listTools();
   assert.equal(tools.length, 16);
+  const ev = tools.find(tool => tool.name === 'search_positive_ev');
+  assert.equal(ev.inputSchema.properties.reference_book.type, 'string');
+  assert.equal(ev.inputSchema.properties.reference_book.enum, undefined);
+  assert.ok(ev.inputSchema.properties.reference_weights);
+  const blend = await client.callTool({ name: 'search_positive_ev', arguments: {
+    sport: 'nhl', prop: 'atgs', reference_book: 'circa+pn+espn', reference_weights: [2,2,1] } });
+  assert.equal(blend.isError, undefined);
+  assert.equal(new URL(blend.structuredContent.source.url).searchParams.get('weight'), '2-2-1');
   assert.ok(tools.some(tool => tool.name === 'search_market_history'));
   assert.ok(tools.some(tool => tool.name === 'get_price_history'));
   assert.ok(tools.every(tool => tool.annotations.readOnlyHint && !tool.annotations.destructiveHint && tool.title));

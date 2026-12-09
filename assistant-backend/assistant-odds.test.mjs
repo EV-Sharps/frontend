@@ -12,7 +12,7 @@ const options = { sport: 'nhl', prop: 'atgs', reference_book: 'circa', betting_b
 const row = { player: 'Test Player', team: 'away', game: 'away @ home', dt: '2026-12-05',
   prop: 'atgs', handicap: '0.5', under: false, bookOdds: { circa: '+200/-250', fd: '+250', dk: '+230', pn: '+1000/-1500' } };
 const makeFeed = (rows = [row]) => ({ data: structuredClone(rows), times: { 'away @ home': '2026-12-05T22:10:00-05:00' },
-  updated: Object.fromEntries(['circa', 'fd', 'dk', 'pn', 'kal', 'nv', 'poly', 'px'].map(book => [book, '2026-12-06T00:53:00Z'])) });
+  updated: Object.fromEntries(Object.keys(REFERENCE_BOOK_LABELS).map(book => [book, '2026-12-06T00:53:00Z'])) });
 
 test('prediction-market references use raw two-sided quotes for every devig method and exclude self-comparisons', () => {
   for (const reference_book of ['nv', 'kal', 'poly', 'px']) {
@@ -34,14 +34,14 @@ test('prediction-market references use raw two-sided quotes for every devig meth
       assert.equal(searchPositiveEV(feed, { ...args, betting_book: reference_book }, now).total_matches, 0);
     }
   }
-  assert.throws(() => referenceBookCode('best'), /Unsupported reference/);
-  assert.throws(() => referenceBookCode('typo'), /Unsupported reference/);
+  assert.throws(() => referenceBookCode('best'), /bookOdds/);
+  assert.equal(referenceBookCode('new_feed_book'), 'new_feed_book');
 });
 
-test('prediction references still require fresh paired prices; Polymarket is also a supported betting offer', () => {
+test('strict prediction references require fresh paired prices; Polymarket remains a betting offer', () => {
   for (const reference_book of ['nv', 'kal', 'poly', 'px']) {
     const feed = makeFeed([{ ...row, bookOdds: { [reference_book]: '200', fd: '250' } }]);
-    const args = { ...options, reference_book };
+    const args = { ...options, reference_book, one_sided: 'exclude' };
     assert.equal(searchPositiveEV(feed, args, now).skipped.missing_or_invalid_two_sided_reference, 1);
     feed.data[0].bookOdds[reference_book] = '200/-250';
     feed.updated[reference_book] = '2026-12-06T00:30:00Z';
@@ -72,7 +72,8 @@ test('MCP exposes all references, normalizes names and labels the correct source
     try {
       const definition = tools.definitions.find(tool => tool.name === 'search_positive_ev');
       for (const [code, label] of Object.entries(REFERENCE_BOOK_LABELS)) {
-        assert.ok(definition.parameters.properties.reference_book.enum.includes(code));
+        assert.equal(definition.parameters.properties.reference_book.type, 'string');
+        feed.data[0].bookOdds = { ...Object.fromEntries(Object.keys(REFERENCE_BOOK_LABELS).map(book => [book, '200/-250'])), [code === 'fd' ? 'dk' : 'fd']: '250' };
         for (const name of new Set([code, label.toLowerCase()])) {
           const result = await tools.call('search_positive_ev', { sport: 'nhl', prop: 'atgs', reference_book: name });
           assert.equal(result.rows[0].reference_book, code);
@@ -85,7 +86,7 @@ test('MCP exposes all references, normalizes names and labels the correct source
       }
       const discovery = await tools.call('get_available_markets', { sport: 'nhl' });
       assert.deepEqual(discovery.reference_books, REFERENCE_BOOK_LABELS);
-      assert.equal((await tools.call('search_positive_ev', { sport: 'nhl', prop: 'atgs', reference_book: 'typo' })).isError, true);
+      assert.equal((await tools.call('search_positive_ev', { sport: 'nhl', prop: 'atgs', reference_book: 'unpublished_book' })).total_matches, 0);
     } finally { await tools.close(); }
   }
 });
@@ -158,7 +159,7 @@ test('current EV excludes stale or missing reference timestamps, started games, 
     [feed => { feed.data[0].dt = '2026-12-04'; }, 'mismatched_game_date'],
     [feed => { feed.data[0].handicap = '1'; }, 'unsupported_push_line'],
     [feed => { feed.data[0].circa_blurred = true; }, 'restricted_quote'],
-    [feed => { feed.data[0].bookOdds.circa = '200'; }, 'missing_or_invalid_two_sided_reference'],
+    [feed => { feed.data[0].bookOdds.circa = '200/bad'; }, 'missing_or_invalid_reference'],
   ];
   for (const [change, reason] of variants) {
     const feed = makeFeed(); change(feed);

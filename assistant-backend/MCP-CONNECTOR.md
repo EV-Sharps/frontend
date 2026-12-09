@@ -38,6 +38,46 @@ cannot be withdrawn from the user's conversation.
   a bundled Noto Sans font. No browser, external chart service or public chart URL.
   The font is distributed unchanged with its SIL Open Font License in `assets/`.
 
+## Current EV references and blends
+
+`search_positive_ev` accepts any syntactically valid `bookOdds` feed code, not a
+fixed reference-book list. `get_available_markets` reports the codes actually
+present, both across the sport and per market. A missing/stale book is a data
+coverage issue, not an unsupported reference. Sharp access checks still apply.
+
+```json
+{"sport":"nhl","prop":"atgs","side":"over","reference_book":"circa+pn+espn","method":"worst"}
+{"sport":"nhl","prop":"atgs","reference_book":"circa+pn+espn","reference_weights":[2,2,1],"reference_policy":"all"}
+```
+
+Full-name aliases work. Saved `book+book;weight+weight` syntax also works; do not
+combine inline and separate weights. The default is equal weighting. Zero
+disables a reference. Probabilities are devigged per book before weighting,
+matching the website's `getFV`/`averageDevigs`; raw odds are never averaged.
+
+`one_sided: "site"` (default) matches the website: an over-only reference uses
+the site's normally 7% overround estimate, with its longshot clamp and American
+price truncation. An under reference derived from an over-only quote uses the
+site's complement of the raw over probability. The returned `basis`, assumed
+overround and estimated opposite price distinguish these assumptions from
+paired quotes. Estimated prices are never executable offers or market depth.
+Use `one_sided: "exclude"` to require paired prices.
+
+`reference_policy: "available"` (default) renormalizes usable positive weights;
+`"all"` requires every positive-weight reference. Results identify every used
+reference, its weight, price, fair probability and timestamp, plus omitted
+references and reasons. Quote freshness, restricted quotes, game starts and
+half-point player-prop eligibility remain enforced. Explicit blends may include
+the betting book as on the website; `betting_book_in_reference` labels that
+overlap. A single reference still excludes its own betting offer.
+
+Use `next_offset` to continue a result set. Pages may contain fewer than `limit`
+rows to keep detailed blend provenance within the MCP output limit. Cached
+results retain separate weights/policies and refresh each reference's age.
+The hosted API must be deployed with these modules before connected clients
+receive the expanded tool schema. No browser access or manual blend math is
+needed for supported calculations.
+
 ## Price-history tools
 
 `search_market_history` finds player props or main markets by sport, game, market

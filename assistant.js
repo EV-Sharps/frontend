@@ -2,6 +2,26 @@
   'use strict';
   PAGE = 'assistant';
   const $ = id => document.getElementById(id);
+  document.querySelectorAll('[data-assistant-copy]').forEach(button => {
+    button.hidden = false;
+    button.addEventListener('click', async () => {
+      const source = $(button.dataset.assistantCopy), feedback = $('assistant-connector-copy-status');
+      if (!source || button.disabled) return;
+      button.textContent = 'Copy';
+      feedback.textContent = '';
+      try {
+        await navigator.clipboard.writeText(source.textContent.trim());
+        button.textContent = 'Copied';
+        setTimeout(() => { button.textContent = 'Copy'; }, 2000);
+        feedback.textContent = `${button.dataset.copyLabel} copied. Paste it in Claude.`;
+      } catch (_) {
+        const selection = window.getSelection(), range = document.createRange();
+        range.selectNodeContents(source);
+        if (selection) { selection.removeAllRanges(); selection.addRange(range); }
+        feedback.textContent = `${button.dataset.copyLabel} selected. Copy it and paste it in Claude.`;
+      }
+    });
+  });
   let history = [], controller = null, available = false, sessionUser = null, version = 0;
   const presets = window.ASSISTANT_PRESETS || [];
   for (const sport of window.ASSISTANT_SPORTS || []) {

@@ -6,7 +6,7 @@
   <title>Ask AI | +EV Sharps</title>
   <meta name="description" content="Ask questions about +EV Sharps odds, hit rates and historical devig presets.">
   <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="assistant.css?v=20261208.1">
+  <link rel="stylesheet" href="assistant.css?v=20261208.2">
   <link rel="icon" type="image/x-icon" sizes="16x16 32x32 48x48" href="/favicon.ico?v=20261208-3">
   <link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg?v=20261208-3">
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261208-3">
@@ -29,6 +29,28 @@
     <div id="assistant-status" class="assistant-notice" role="status">Checking availability…</div>
     <a id="assistant-signin" class="assistant-signin" href="profile" hidden>Sign in to continue</a>
     <div id="assistant-messages" role="log" aria-live="polite" aria-relevant="additions" aria-label="Conversation"></div>
+    <details id="assistant-claude-setup" class="assistant-presets assistant-guide">
+      <summary><span>Use EV Sharps in Claude <span class="assistant-preset-total">Sharp members</span></span><span class="assistant-preset-chevron" aria-hidden="true"></span></summary>
+      <div class="assistant-guide-body assistant-connector-body">
+        <p class="assistant-guide-intro">Connect your EV Sharps account to research odds, line movement and historical results in your own Claude chats.</p>
+        <ol class="assistant-connector-steps">
+          <li><strong>Open Claude's connectors.</strong><p>In <a href="https://claude.ai/" target="_blank" rel="noopener noreferrer">Claude</a>, go to <strong>Customize &rarr; Connectors &rarr; + Add &rarr; Add custom connector</strong>.</p></li>
+          <li><strong>Add the EV Sharps server.</strong><p>Paste this into the server URL field, click <strong>Continue</strong>, and use <strong>EV Sharps</strong> as the name.</p>
+            <div class="assistant-connector-copy"><code id="assistant-claude-url">https://api-production-3a3b.up.railway.app/mcp</code><button type="button" data-assistant-copy="assistant-claude-url" data-copy-label="Server URL" aria-label="Copy Claude server URL" hidden>Copy</button></div>
+          </li>
+          <li><strong>Choose OAuth sign-in.</strong><p>Select <strong>OAuth &rarr; Your own OAuth client</strong>. Paste the client ID below and leave <strong>Client secret</strong> blank.</p>
+            <!-- Public Claude OAuth client ID only. Never put a client secret here. -->
+            <div class="assistant-connector-copy"><code id="assistant-claude-client-id">f6871252-edb3-4986-94e8-9eed45d13d7f</code><button type="button" data-assistant-copy="assistant-claude-client-id" data-copy-label="Client ID" aria-label="Copy Claude client ID" hidden>Copy</button></div>
+          </li>
+          <li><strong>Connect your account.</strong><p>Click <strong>Add</strong>, then <strong>Connect</strong> if prompted. Sign in with your own EV Sharps account and select <strong>Allow connection</strong>. An active Sharp membership is required.</p></li>
+          <li><strong>Enable EV Sharps in a chat.</strong><p>Start a new Claude chat. Beside the message box, choose <strong>+ &rarr; Connectors</strong> and turn on <strong>EV Sharps</strong>. Approve the tool request if Claude asks.</p></li>
+        </ol>
+        <div class="assistant-connector-example"><strong>Try this in Claude</strong><div class="assistant-connector-copy"><p id="assistant-claude-prompt">Use EV Sharps to check which NHL markets are available and when the data was last updated.</p><button type="button" data-assistant-copy="assistant-claude-prompt" data-copy-label="Example question" aria-label="Copy example question for Claude" hidden>Copy</button></div></div>
+        <p id="assistant-connector-copy-status" class="assistant-connector-copy-status" role="status" aria-live="polite"></p>
+        <p class="assistant-connector-note">Claude's own usage limits apply. These chats do not use your website question allowance. On a Claude Team or Enterprise account, your organization may need to add the connector first.</p>
+        <p class="assistant-connector-links"><a href="assistant-connect.html">Manage or disconnect your connection</a><a href="https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp" target="_blank" rel="noopener noreferrer">Claude's setup guide</a></p>
+      </div>
+    </details>
     <details id="assistant-guide" class="assistant-presets assistant-guide">
       <summary><span>What can I ask? <span class="assistant-preset-total">Questions &amp; coverage</span></span><span class="assistant-preset-chevron" aria-hidden="true"></span></summary>
       <div class="assistant-guide-body">
@@ -101,6 +123,6 @@
   <script src="shared.js?v=20261205-assistant-beta"></script>
   <script src="auth.js"></script>
   <script src="assistant-presets.js?v=20261206.1"></script>
-  <script src="assistant.js?v=20261205.7"></script>
+  <script src="assistant.js?v=20261208.1"></script>
 </body>
 </html>

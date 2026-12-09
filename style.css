@@ -2091,6 +2091,7 @@ a.book-betslip-link:hover .book-odd-value {
 #overlay.customize-window .cx-column-row img { flex: 0 0 16px; width: 16px; height: 16px; margin: 0; object-fit: contain; }
 #overlay.customize-window #cx-empty { margin: 0; padding: 26px 12px; color: #9eb1c7; font-size: 12px; line-height: 1.7; text-align: center; }
 #overlay.customize-window .cx-defaults > p { margin: 0 0 12px; color: #96abc1; font-size: 12px; line-height: 1.5; }
+#overlay.customize-window .cx-defaults:not([hidden]) + #items:not([hidden]) { margin-top: 16px; }
 #overlay.customize-window .cx-settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 #overlay.customize-window .cx-footer { flex: 0 0 auto; padding: 12px 16px; border-top: 1px solid #2a3a4e; text-align: left; }
 #overlay.customize-window .cx-search-row { display: flex; align-items: center; gap: 6px; min-width: 0; }

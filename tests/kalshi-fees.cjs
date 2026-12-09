@@ -372,11 +372,11 @@ test('Ordinary books retain EV highlighting and missing selections or fair value
 	}
 });
 
-test('ProphetX odds highlighting includes its registered commission', () => {
+test('ProphetX odds highlighting includes its registered fee', () => {
 	const context = loadOddsFormatter();
 	for (const stackedOdds of [false, true]) {
 		assert.equal(greenPrices(formatOdds(context, { book: 'px', fairVal: 450, stackedOdds })), 0,
-			'A registered PX fee makes +456 effectively +446');
+			'A registered PX fee reduces the offered +456 below +450');
 		assert.equal(greenPrices(formatOdds(context, { book: 'px', fairVal: 440, stackedOdds })), 1);
 	}
 });
@@ -479,4 +479,23 @@ test('Parlay straight-leg offers replace stale fee-free server estimates without
 	assert.equal(context.currentOfferPrice({ ...quote, updated_at: '2026-11-30T12:00:00Z' }, 'nv'), 200);
 	assert.equal(context.currentOfferPrice(quote, 'fd'), 200);
 	assert.equal(context.currentOfferPrice({ under: -200 }, 'nv'), null);
+});
+
+test('ProphetX current taker entry fee and legacy archives stay separate', () => {
+    const ctx=load('nhl');
+    for(const [raw,net] of [['100','-103'],['200','195'],['500','487'],['-200','-206']]) {
+        assert.equal(ctx.addPXFee(raw),net);
+        assert.equal(ctx.addPXFee(raw,{dt:'2026-12-09'}),net);
+    }
+    assert.equal(ctx.addPXFee('200/-250',{dt:'2026-12-08'}),'196/-256');
+    assert.equal(ctx.addPXFee('200',{dt:'2026-12-09T04:59:59Z'}),'196');
+    assert.equal(ctx.addPXFee('200',{dt:'2026-12-09T05:00:00Z'}),'195');
+    assert.equal(ctx.addPXFee('/200'),'/195');
+    assert.equal(ctx.addPXFee('200/'),'195/');
+    const quotes=Object.freeze({px:'200/-250',fd:'196/-240'});
+    assert.equal(ctx.highestOver(quotes,[],0,'',false,{dt:'2026-12-09'}).book,'fd');
+    assert.equal(quotes.px,'200/-250');
+    const row={prop:'atgs',dt:'2026-12-09',book:'px',line:200,handicap:.5,bookOdds:quotes};
+    assert.equal(ctx.watchlistQuote(row).odds,195);
+    assert.equal(ctx.watchlistQuote({...row,line:195}).odds,195);
 });

@@ -1,3 +1,4 @@
+import { prophetxNetDecimal } from '../prophetx_fees.mjs';
 // Match the odds pages' devig and fee math; do not derive EV from historical hit rates.
 export { marketCode, oddsDataset } from './assistant-datasets.mjs';
 const zone = 'America/New_York';
@@ -122,7 +123,7 @@ export function fairProbability(quote, under = false, method = 'worst') {
 export function effectivePrice(odds, book, date) {
   const dec = decimal(odds);
   if (dec === null) return null;
-  if (book === 'px') return Math.floor(american(1 + (dec - 1) * .98));
+  if (book === 'px') return Math.floor(american(prophetxNetDecimal(dec, date)));
   const rate = book === 'kal' ? .07 : book === 'nv' && (!date || date >= '2026-12-01') ? .03 : 0;
   const p = 1 / dec;
   return rate ? Math.floor(american(1 / (p + rate * p * (1 - p)))) : Number(odds);
@@ -165,7 +166,7 @@ export function searchPositiveEV(feed, args, now = Date.now()) {
       const raw = pair(quote)[under ? 1 : 0], updated = quoteTiming(feed, book, now);
       const liquidity = row.liquidity?.[book]?.[under ? 1 : 0];
       if (raw === null || !updated.fresh || liquidity != null && String(liquidity).trim() !== '' && Number(liquidity) === 0) continue;
-      const price = effectivePrice(raw, book, row.dt), dec = decimal(price);
+      const price = effectivePrice(raw, book, book === 'px' ? new Date(now).toISOString() : row.dt), dec = decimal(price);
       if (dec === null) continue;
       offers.push({ betting_book: book, odds: price, raw_odds: raw, fee_adjusted: price !== raw,
         updated_at: updated.updated_at, age_minutes: updated.age_minutes, ev_percent: (probability * dec - 1) * 100 });

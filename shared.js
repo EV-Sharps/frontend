@@ -4438,7 +4438,7 @@ function initCustomizeWindow() {
 		<header class="cx-header"><div><h2 id="cx-title">Customize</h2><p class="cx-subtitle">Your view, columns and saved defaults.</p></div><button type="button" class="cx-close" aria-label="Close customize">&times;</button></header>
 		<div class="cx-toolbar"></div>
 		<div class="cx-tabs" role="group" aria-label="Customize categories"></div>
-		<div class="cx-body"><p id="cx-empty" hidden>No matching columns.</p><section class="cx-defaults" hidden><h3>Saved defaults</h3><p>Use Save to keep these preferences for this page.</p><div class="cx-settings-grid"></div></section></div>
+		<div class="cx-body"><p id="cx-empty" hidden>No matching columns.</p><section class="cx-defaults" hidden><h3>Saved defaults</h3><p id="cx-defaults-help">Choose the devig that loads when you open this page. Click Save to keep it.</p><div class="cx-settings-grid"></div></section></div>
 		<footer class="cx-footer"><div class="cx-search-row"><input id="cx-column-search" type="search" placeholder="Search columns" aria-label="Find a column or book" autocomplete="off"><button type="button" class="cx-show-all" title="Show all matching columns" aria-label="Show matching columns">Show</button><button type="button" class="cx-hide-all" title="Hide all matching columns" aria-label="Hide matching columns">Hide</button></div><div class="cx-footer-bottom"><div class="cx-feedback"><span id="cx-column-count"></span></div><div class="cx-actions"></div></div></footer>`;
 	const toolbar = shell.querySelector('.cx-toolbar');
 	const defaults = shell.querySelector('.cx-settings-grid');
@@ -4448,6 +4448,7 @@ function initCustomizeWindow() {
 		wrap.htmlFor = select.id;
 		const name = document.createElement('span');
 		name.textContent = select.id === 'custom-devig-select' ? 'Default devig' : select.id === 'custom-ou-select' ? 'Side' : label;
+		if (select.id === 'custom-devig-select') select.setAttribute('aria-describedby', 'cx-defaults-help');
 		wrap.append(name, select);
 		const live = ['custom-view-select', 'custom-ou-select'].includes(select.id);
 		(live ? toolbar : defaults).appendChild(wrap);
@@ -4516,7 +4517,7 @@ function initCustomizeWindow() {
 	for (const category of ['columns', 'books', 'stats']) {
 		for (const section of groups.values()) if (section.dataset.category === category) items.appendChild(section);
 	}
-	shell.querySelector('.cx-body').prepend(items);
+	shell.querySelector('.cx-body').append(items);
 	const actions = shell.querySelector('.cx-actions');
 	if (save) { save.classList.add('cx-save'); actions.appendChild(save); }
 	if (close) actions.appendChild(close);
@@ -4623,7 +4624,8 @@ function refreshCustomizeWindow() {
 		tab.setAttribute('aria-pressed', String(tab.dataset.category === category));
 		if (!['all', 'defaults'].includes(tab.dataset.category)) tab.hidden = !overlay.querySelector(`.cx-column-group[data-category="${tab.dataset.category}"]`);
 	});
-	overlay.querySelector('.cx-defaults').hidden = category !== 'defaults';
+	const defaults = overlay.querySelector('.cx-defaults');
+	defaults.hidden = !defaults.querySelector('select') || !(category === 'defaults' || category === 'all' && !words.length);
 	overlay.querySelector('.cx-search-row').hidden = category === 'defaults';
 	document.getElementById('items').hidden = category === 'defaults';
 	document.getElementById('cx-empty').hidden = matches > 0 || category === 'defaults';
@@ -5462,33 +5464,34 @@ function addKalshiFee(ou, data = {}, page = PAGE) {
 	return addOne(s);
 }
 
-// ProphetX ("px") charges a flat 2% commission on net winnings, unlike Kalshi's price-
-// dependent fee -- the risk side is untouched, only the payout on a win gets cut by 2%.
-// bookOdds.px is the raw fee-free price (same convention as bookOdds.kal); addPXFee()
-// computes the fee-inclusive price on demand, same as addKalshiFee().
-const PX_FEE_RATE = 0.02;
+// ProphetX public straight-trade taker fees, December 9, 2026:
+// 0.025 * p * (1-p) per $1 payout, charged on the fill rather than on a win.
+// https://www.prophetx.co/lobby/t-c/trading-fees
+// Dated archives retain the legacy 2% profit estimate before the rollout day;
+// snapshot dates approximate placement dates, not actual account/order terms.
+const PX_TAKER_FEE_RATE = 0.025;
+function pxUsesTakerFee(data = {}) {
+	const value = data.fee_date || data.date || data.dt || (typeof DATE !== 'undefined' ? DATE : null);
+	if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)) {
+		const stamp = Date.parse(value.length === 10 ? `${value}T00:00:00-05:00`
+			: /(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ? value : `${value}-05:00`);
+		if (Number.isFinite(stamp) && stamp < Date.parse('2026-12-09T00:00:00-05:00')) return false;
+	}
+	return true;
+}
 
-function addPXFee(ou) {
-	const addOne = (oddsStr) => {
+function addPXFee(ou, data = {}) {
+	const taker = pxUsesTakerFee(data);
+	const addOne = oddsStr => {
 		const odds = parseInt(oddsStr, 10);
-		if (isNaN(odds)) return oddsStr;
-		// normalize to a (risk, profit) pair on a $100 quantum, same convention American
-		// odds already use: positive odds risk $100 to win `odds`; negative odds risk
-		// `-odds` to win $100.
-		const risk = odds > 0 ? 100 : -odds;
-		const profit = odds > 0 ? odds : 100;
-		const feeProfit = profit * (1 - PX_FEE_RATE);
-		if (risk <= 0 || feeProfit <= 0) return oddsStr;
-		const raw = feeProfit >= risk ? (feeProfit / risk * 100) : (-risk / feeProfit * 100);
+		if (isNaN(odds) || odds === 0) return oddsStr;
+		const dec = 1 + (odds > 0 ? odds / 100 : 100 / -odds);
+		const p = 1 / dec;
+		const net = taker ? 1 / (p + PX_TAKER_FEE_RATE * p * (1 - p)) : 1 + (dec - 1) * 0.98;
+		const raw = net >= 2 ? (net - 1) * 100 : -100 / (net - 1);
 		return String(Math.floor(raw));
 	};
-
-	const s = String(ou);
-	if (s.includes("/")) {
-		const [over, under] = s.split("/");
-		return `${over ? addOne(over) : over}/${under ? addOne(under) : under}`;
-	}
-	return addOne(s);
+	return String(ou).split('/').map(part => part ? addOne(part) : part).join('/');
 }
 
 // Novig straight-game taker fees: c * P * (1-P), added to the entry cost.

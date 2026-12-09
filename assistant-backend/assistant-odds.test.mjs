@@ -113,10 +113,10 @@ test('exchange betting prices match the existing fee calculations without changi
   const math = source.slice(source.indexOf('function kalshiFeeRate('), source.indexOf('// Dispatch of book'));
   const context = vm.createContext({ PAGE: 'nhl', DATE: '2026-12-05', KALSHI_FEE_RATE: .07 });
   vm.runInContext(math, context);
-  for (const [book, fn] of [['kal', 'addKalshiFee'], ['px', 'addPXFee'], ['nv', 'addNovigFee']]) {
+  for (const date of ['2026-12-05','2026-12-09']) for (const [book, fn] of [['kal', 'addKalshiFee'], ['px', 'addPXFee'], ['nv', 'addNovigFee']]) {
     for (const odds of [350, 100, -110, -250]) {
-      const expected = Number(vm.runInContext(`${fn}('${odds}', {dt:'2026-12-05'})`, context));
-      assert.equal(effectivePrice(odds, book, '2026-12-05'), expected, `${book} ${odds}`);
+      const expected = Number(vm.runInContext(`${fn}('${odds}', {dt:'${date}'})`, context));
+      assert.equal(effectivePrice(odds, book, date), expected, `${book} ${odds}`);
     }
   }
   assert.equal(effectivePrice(200, 'nv', '2026-11-30'), 200);

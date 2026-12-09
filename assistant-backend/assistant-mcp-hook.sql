@@ -51,10 +51,14 @@ end;
 $$;
 revoke all on function public.evsharps_connector_access_token(jsonb) from public, anon, authenticated;
 grant execute on function public.evsharps_connector_access_token(jsonb) to supabase_auth_admin;
+
+-- Reviewed EV Sharps ChatGPT registration. A client ID is public, not a secret.
+-- Keep this resource identical to ASSISTANT_MCP_URL in the Railway API service.
+insert into evsharps_connector.clients (client_id, resource_url) values
+  ('d90985a0-904d-4bbf-890d-590715ec23a1', 'https://api-production-3a3b.up.railway.app/mcp')
+on conflict (client_id) do update set resource_url = excluded.resource_url;
 commit;
 
--- Add the real registered ChatGPT/Claude client UUIDs and exact deployed resource:
--- insert into evsharps_connector.clients (client_id, resource_url) values
---   ('<CHATGPT_CLIENT_UUID>', 'https://api-production-3a3b.up.railway.app/mcp'),
---   ('<CLAUDE_CLIENT_UUID>', 'https://api-production-3a3b.up.railway.app/mcp');
 -- Then enable this function as the Custom Access Token Hook in Authentication > Hooks.
+-- Register any future reviewed clients here and in ASSISTANT_MCP_CLIENT_IDS.
+-- Never store OAuth client secrets in this file or in the static frontend.

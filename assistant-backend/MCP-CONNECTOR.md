@@ -164,8 +164,11 @@ JWTs, API keys, service credentials or browser cookies into an app.
    confidential client with its secret stored only in the platform settings).
    Request only `openid`. Supabase does not currently support arbitrary custom
    OAuth scopes; read-only permission is enforced by this dedicated resource.
-4. Review and run `assistant-mcp-hook.sql` in the test project. Add both real client
-   UUIDs to `evsharps_connector.clients` with the **exact** public `/mcp` URL.
+4. Review and run `assistant-mcp-hook.sql` in the test project. It includes the
+   registered EV Sharps ChatGPT client `d90985a0-904d-4bbf-890d-590715ec23a1`
+   and its Railway `/mcp` resource. For a different project, substitute that
+   project's registered client ID and resource before running. Add future reviewed
+   clients to `evsharps_connector.clients` with their **exact** public `/mcp` URL.
    Enable `public.evsharps_connector_access_token` as the Custom Access Token Hook.
    If another hook already exists, merge this logic instead of replacing it.
    This hook intentionally denies unregistered OAuth clients. Review any existing
@@ -221,6 +224,39 @@ If ChatGPT needs manual OAuth settings while the connector is still off, use
 the project's `/auth/v1/oauth/authorize` and `/auth/v1/oauth/token` URLs. Copy
 the exact callback shown by ChatGPT into the Supabase OAuth client. The client
 allowlist and token hook above must be configured before account linking works.
+
+### Consent works but ChatGPT cannot load tools
+
+Reaching the consent page only verifies the website session. The OAuth token
+exchange and the MCP server's token verification still have to succeed.
+
+1. Check the public signing keys at
+   `https://nkdhryqpiulrepmphwmt.supabase.co/auth/v1/.well-known/jwks.json`.
+   An empty `keys` array leaves the MCP verifier with no public key. In Supabase's
+   **Project Settings > JWT Keys**, use **Migrate JWT secret** if the project is
+   still on the legacy system, then rotate to an ES256 (P-256) or RS256 key.
+   Confirm the key is current, not only standby. Preserve the old key and existing
+   API keys; revocation is not needed for this setup. Check any separate services
+   that directly verify HS256 tokens before rotation. Supabase's JWKS cache can
+   take about ten minutes to publish the new key.
+2. Confirm `assistant-mcp-hook.sql` has actually run and
+   `public.evsharps_connector_access_token` is enabled under **Authentication >
+   Hooks > Custom Access Token**. Running SQL alone does not enable the hook.
+   Merge with an existing hook if one is already configured. The registered
+   ChatGPT client must appear both in the SQL registry and the Railway allowlist.
+3. Reconnect the EV Sharps account in ChatGPT so it receives a newly issued token.
+   Refresh the plugin's MCP metadata, then start a new chat. The tool list should
+   include `search_positive_ev`; NHL anytime goal scorers use `sport: "nhl"` and
+   `prop: "atgs"`. Test `explain_site_terms` first to separate connection failures
+   from unavailable odds data.
+
+The connector tests verify sixteen tools using a real MCP client and locally
+signed test tokens; they do not verify the live Supabase signing key or hook.
+For live request statuses, temporarily enable `ASSISTANT_MCP_LOG_REQUESTS=true`
+in Railway. Logs contain status, duration and queue counts, never bearer tokens.
+
+References: [Supabase signing keys](https://supabase.com/docs/guides/auth/signing-keys),
+[ChatGPT connection and refresh](https://developers.openai.com/plugins/deploy/connect-chatgpt).
 
 ## Install and validate
 

@@ -271,6 +271,7 @@ const PAGE_SECTIONS = [
 			{ label: "Sharp Money", value: "sharp-money", tier: "sharp" },
 			{ label: "Bonus Bet Hedges", value: "hedge", tier: "analyst" },
 			{ label: "Arbs & Middles", value: "arb", tier: "sharp" },
+			{ label: "Market Making", value: "market-making", tier: "sharp" },
 			{ label: "Calculators", value: "calculators", tier: "free" },
 			{ label: "Ask AI (Beta)", value: "assistant", tier: IS_LOCALHOST ? "free" : "sharp" },
 			{ label: "Line Movement / All Sports", value: "movement?sport=soccer", tier: "sharp" },

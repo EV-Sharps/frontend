@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { feedTimestamp, easternDay, quoteTiming, effectivePrice, bettingBookCode } from './assistant-odds.mjs';
+import { feedTimestamp, easternDay, quoteTiming, effectivePrice, bettingBookCode, referenceBookCode } from './assistant-odds.mjs';
 
 export const MAIN_MARKET = /^(?:(?:[1-9][hqp]|f[1-9])_)?(?:ml|spread|total|away_total|home_total)$|^(?:rfi|gift|giff)$/;
 export const clean = value => typeof value === 'string' ? value.trim().toLowerCase().replace(/\s+/g, ' ') : '';
@@ -34,7 +34,8 @@ function prices(value, count) {
   return Array.from({length:count}, (_, index) => validRawOdds(parts[index]));
 }
 
-export function marketSelections(feed, sport, scope, now) {
+export function marketSelections(feed, sport, scope, now, referenceBooks = []) {
+  const references = new Set(referenceBooks.map(referenceBookCode));
   const groups = new Map();
   for (const row of feed.data) {
     if (row.blurred) continue;
@@ -58,16 +59,18 @@ export function marketSelections(feed, sport, scope, now) {
     const group = groups.get(key);
     if (row.circa_blurred) group.blocked.add('circa');
     for (const [book,value] of Object.entries(row.bookOdds || {})) {
-      try { if (bettingBookCode(book) !== book || book === 'best') continue; } catch { continue; }
+      try { if (references.has(book) ? referenceBookCode(book) !== book : bettingBookCode(book) !== book || book === 'best') continue; } catch { continue; }
       const odds = prices(value, sides.length);
       sides.forEach((side,index) => {
         if (odds[index] == null) return;
         const quoteKey = `${book}:${side}`, previous = group.quotes.get(quoteKey);
+        if (previous && references.has(book)) previous.one_sided_source &&= !String(value).includes('/');
         const rawLiquidity = numeric(row.liquidity?.[book]?.[index]);
         const liquidity = rawLiquidity !== null && rawLiquidity >= 0 ? rawLiquidity : null;
         if (previous && previous.raw_odds !== odds[index]) group.conflicts.add(quoteKey);
         else if (previous) previous.available_stake_usd = previous.available_stake_usd === null || liquidity === null ? null : Math.min(previous.available_stake_usd, liquidity);
-        else group.quotes.set(quoteKey, {book,side,raw_odds:odds[index],available_stake_usd:liquidity});
+        else group.quotes.set(quoteKey, {book,side,raw_odds:odds[index],available_stake_usd:liquidity,
+          ...(references.has(book) ? {one_sided_source:!String(value).includes('/')} : {})});
       });
     }
   }

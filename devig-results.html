@@ -6,7 +6,7 @@
   <title>Devig results | +EV Sharps</title>
   <meta name="description" content="Explore NBA, NFL and NHL devig results by market, date, odds, method, reference and betting book.">
   <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="devig-results.css?v=20261029-layout">
+  <link rel="stylesheet" href="devig-results.css?v=20261210-books">
   <link rel="icon" type="image/x-icon" sizes="16x16 32x32 48x48 64x64 128x128 256x256" href="/favicon.ico?v=20261208-4">
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=20261208-4">
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261208-4">
@@ -28,7 +28,16 @@
         <div class="dv-filter-row">
           <label>Window <select id="date-preset"><option value="yesterday">Yesterday</option><option value="l7">L7</option><option value="season">SZN</option><option value="published" selected>Published window</option><option value="custom">Custom dates</option></select></label>
           <label>From <input id="date-start" type="date" required></label><label>Through <input id="date-end" type="date" required></label>
-          <label>Betting book <span class="dv-select-identity"><span id="book-filter-logos" class="dv-filter-logos" aria-hidden="true"></span><select id="book-filter"><option value="">All books · separate offers</option></select></span></label>
+          <div class="dv-book-filter">
+            <span id="book-filter-label">Betting books</span>
+            <select id="book-filter" class="dv-book-native" tabindex="-1" aria-hidden="true"><option value="">All books · separate offers</option></select>
+            <button id="book-filter-button" type="button" aria-expanded="false" aria-controls="book-filter-menu" aria-labelledby="book-filter-label book-filter-value"><span id="book-filter-logos" class="dv-filter-logos" aria-hidden="true"></span><span id="book-filter-value">All books</span><span aria-hidden="true">▾</span></button>
+            <div id="book-filter-menu" class="dv-book-menu" role="group" aria-labelledby="book-filter-label" hidden>
+              <div class="dv-book-actions"><button type="button" data-book-mode="">All books</button><button type="button" data-book-mode="best">Best available</button><button type="button" data-book-mode="none">Clear</button></div>
+              <p>Choose books to combine their separate offers.</p>
+              <div id="book-filter-options"></div>
+            </div>
+          </div>
           <label>Market <select id="market-filter"><option value="">All markets</option></select></label>
           <label>Prices <select id="price-source" aria-describedby="price-source-note"><option value="archive">Archived odds</option><option value="opening" disabled>Opening odds</option></select></label>
           <div class="dv-staking"><span id="staking-label">Staking</span><div class="dv-staking-options" role="group" aria-labelledby="staking-label" aria-describedby="staking-note"><button id="staking-flat" type="button" aria-pressed="true">Flat 1u</button><button id="staking-kelly" type="button" aria-pressed="false" disabled>¼ Kelly</button></div></div>
@@ -90,6 +99,6 @@
   <script src="shared.js?v=20261012-devig-nfl"></script>
   <script src="auth.js"></script>
   <script src="devig-results-share.js?v=20261012-dense-matrix"></script>
-  <script src="devig-results.js?v=20261130-season-coverage"></script>
+  <script src="devig-results.js?v=20261210-books"></script>
 </body>
 </html>

@@ -246,9 +246,20 @@
     total.average_ev = total.selected ? total.ev_sum / total.selected : null;
     return total;
   }
-  function matches(cell, filters) {
+  function selectedBooks(value) {
+    if (value == null || value === '') return null; // All real books, as separate offers.
+    const books = [...new Set(String(value).split(',').map(book => book.trim().toLowerCase())
+      .filter(book => /^[a-z][a-z0-9_]*$/.test(book)))];
+    // Best available is a precomputed sample and must never be pooled with books.
+    return books.includes('best') ? ['best'] : books.filter(book => book !== 'none');
+  }
+  function bookSelection(value) {
+    const books = selectedBooks(value);
+    return books === null ? '' : books.join(',') || 'none';
+  }
+  function matches(cell, filters, books) {
     return (!filters.start || cell.date >= filters.start) && (!filters.end || cell.date <= filters.end)
-      && (filters.book ? cell.book === filters.book : cell.book !== 'best') && (!filters.prop || cell.prop === filters.prop);
+      && (books === null ? cell.book !== 'best' : books.includes(cell.book)) && (!filters.prop || cell.prop === filters.prop);
   }
   function group(cells, keys, staking) {
     const groups = new Map();
@@ -268,7 +279,8 @@
     report = reportForSource(report, filters.priceSource);
     const staking = filters.staking || 'flat';
     if (staking === 'quarter-kelly' && !supportsKelly(report)) throw new Error('¼ Kelly staking data is unavailable. Refresh after the report is rebuilt.');
-    const scope = reportCells(report).filter(cell => matches(cell, filters));
+    const books = selectedBooks(filters.book);
+    const scope = reportCells(report).filter(cell => matches(cell, filters, books));
     const reference = selectedReference(report, filters.reference);
     const chosen = scope.filter(cell => cell.reference === reference && cell.method === filters.method);
     const rank = rows => ranked(rows, filters.minimum ?? 10, filters.profitableOnly);
@@ -350,10 +362,11 @@
     const method = filters.method || 'probit', bucket = filters.bucket || 'all';
     const columns = [...report.references].sort((a, b) => shareReferencePriority(a) - shareReferencePriority(b) || a.id.localeCompare(b.id));
     const cells = reportCells(report);
-    const books = filters.book ? [filters.book] : [...new Set(cells.filter(cell => cell.book !== 'best'
+    const requestedBooks = selectedBooks(filters.book);
+    const books = requestedBooks ?? [...new Set(cells.filter(cell => cell.book !== 'best'
       && (!filters.prop || cell.prop === filters.prop)).map(cell => cell.book))].sort(compareShareBooks);
     const combinations = new Map(), ambiguous = new Set();
-    for (const cell of cells.filter(cell => matches(cell, filters) && cell.method === method)) {
+    for (const cell of cells.filter(cell => matches(cell, filters, requestedBooks) && cell.method === method)) {
       const cellBucket = shareBucket(cell, report), key = JSON.stringify([cell.book, cell.reference]);
       if (bucket !== 'all' && !cellBucket) {
         // Old +1000-and-above cells cannot reveal which offers were exactly
@@ -580,6 +593,10 @@
     poly: 'Polymarket', hr: 'Hard Rock', br: 'BetRivers', kambi: 'Kambi', b365: 'bet365', espn: 'theScore Bet', cz: 'Caesars',
     mgm: 'BetMGM', fn: 'Fanatics', bv: 'Bovada', bol: 'BetOnline', re: 'ReBet', fl: 'Fliff', mb: 'Matchbook' };
   const bookName = book => bookNames[book] || String(book).toUpperCase();
+  function bookSelectionName(value, allLabel = 'All books') {
+    const books = selectedBooks(value);
+    return books === null ? allLabel : books.length ? books.map(bookName).join(' + ') : 'No books selected';
+  }
   const logoBooks = new Set(Object.keys(bookNames).filter(book => book !== 'best'));
   function bookLogo(book) {
     const key = { kambi: 'parx', hr_az: 'hr', hr_oh: 'hr' }[book] || book;
@@ -677,7 +694,7 @@
     performersModel = {
       sport, method: f.method, bucket: f.bucket, staking: f.staking, priceSource: f.priceSource, title: 'Devig performance', subtitle: `${sport.toUpperCase()} · ${f.prop ? propName(f.prop) : 'All markets'} · ${windowName}`,
       period: (f.start === f.end ? prettyDate(f.start) : `${prettyDate(f.start)} – ${prettyDate(f.end)}`) + ' · ET',
-      scope: `${f.book ? bookName(f.book) : 'All betting books'} · ${devigPageLabel}`,
+      scope: `${bookSelectionName(f.book, 'All betting books')} · ${devigPageLabel}`,
       description: `${methodName(f.method)} · ${rangeLabel} · ${stakingLabel(f.staking)} · ${priceSourceLabel(f.priceSource)}`,
       criteria: `${groups.length ? `Books ${performersPage * pageSize + 1}–${Math.min((performersPage + 1) * pageSize, groups.length)} of ${groups.length}` : 'No books in this market'}${f.profitableOnly ? ' · Profitable only' : ''}`,
       generated: `Updated ${timestamp(report.generated_at)}`,
@@ -792,7 +809,43 @@
     if (previous && missingLabel && ![...select.options].some(option => option.value === previous)) select.add(new Option(`${missingLabel} (no offers)`, previous));
     if ([...select.options].some(option => option.value === previous)) select.value = previous;
   }
-  function resetFilters() {
+  function setBookFilter(value) {
+    const select = $('book-filter'), selection = bookSelection(value);
+    if (![...select.options].some(option => option.value === selection)) select.add(new Option(bookSelectionName(selection), selection));
+    select.value = selection;
+    syncBookFilter();
+  }
+  function syncBookFilter() {
+    const value = $('book-filter').value, books = selectedBooks(value), label = bookSelectionName(value);
+    $('book-filter-value').textContent = books?.length > 1 ? `${books.length} books` : label;
+    $('book-filter-button').title = label;
+    $('book-filter-logos').innerHTML = (books || []).slice(0, 3).map(bookLogo).join('');
+    $('book-filter-options').querySelectorAll('input').forEach(input => { input.checked = books === null || books.includes(input.value); });
+    $('book-filter-menu').querySelectorAll('[data-book-mode]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.bookMode === value));
+    });
+  }
+  function populateBookFilter(books, preferred) {
+    const value = bookSelection(preferred ?? $('book-filter').value);
+    options('book-filter', books.map(book => [book, bookName(book)]), 'All books · separate offers', value, bookSelectionName(value));
+    const available = new Set(books), chosen = selectedBooks(value) || [];
+    const entries = [...new Set([...books, ...chosen])].filter(book => book !== 'best').sort((a, b) => bookName(a).localeCompare(bookName(b)));
+    $('book-filter-options').innerHTML = entries.map(book => `<label class="dv-book-option"><input type="checkbox" value="${esc(book)}">${bookLogo(book)}<span>${esc(bookName(book))}${available.has(book) ? '' : ' (no offers)'}</span></label>`).join('');
+    setBookFilter(value);
+  }
+  function closeBookMenu(focus = false) {
+    $('book-filter-menu').hidden = true;
+    $('book-filter-button').setAttribute('aria-expanded', 'false');
+    if (focus) $('book-filter-button').focus();
+  }
+  function positionBookMenu() {
+    const menu = $('book-filter-menu');
+    if (menu.hidden) return;
+    menu.style.left = '0px';
+    const rect = menu.getBoundingClientRect();
+    menu.style.left = `${Math.max(12 - rect.left, Math.min(0, innerWidth - 12 - rect.right))}px`;
+  }
+  function resetFilters(book = '') {
     if (!report) return;
     const strategy = defaultStrategy(report);
     $('date-start').value = report.window.start;
@@ -805,7 +858,7 @@
       $('date-start').value = initialRange.start;
       $('date-end').value = initialRange.end;
     }
-    $('book-filter').value = '';
+    setBookFilter(book);
     $('market-filter').value = '';
     $('reference-filter').value = strategy.reference;
     $('method-filter').value = strategy.method;
@@ -886,6 +939,10 @@
   function render() {
     if (!report) return;
     renderStaking();
+    syncBookFilter();
+    const url = new URL(location.href), selected = $('book-filter').value;
+    if (selected) url.searchParams.set('book', selected); else url.searchParams.delete('book');
+    if (url.href !== location.href) history.replaceState(null, '', url);
     const f = filters(), error = filterError(f);
     const season = $('date-preset').value === 'season' ? presetRange('season', report) : null;
     notice('filter-status', error || (season?.partial
@@ -902,8 +959,7 @@
     const total = view.total;
     $('selected-strategy').innerHTML = `${referenceIdentity(f.reference)} / ${esc(methodName(f.method))}`;
     $('reference-filter-logos').innerHTML = referenceLogos(f.reference);
-    $('book-filter-logos').innerHTML = f.book ? bookLogo(f.book) : '';
-    $('selection-caption').textContent = `${dayLabel(f.start)}–${dayLabel(f.end)} · ${f.book ? bookName(f.book) : 'All books'} · ${f.prop ? propName(f.prop) : 'All markets'} · ${priceSourceLabel(f.priceSource)}`;
+    $('selection-caption').textContent = `${dayLabel(f.start)}–${dayLabel(f.end)} · ${bookSelectionName(f.book)} · ${f.prop ? propName(f.prop) : 'All markets'} · ${priceSourceLabel(f.priceSource)}`;
     $('summary-roi').textContent = percent(total.roi);
     $('summary-roi').className = tone(total.roi);
     $('summary-profit').textContent = signed(total.profit_units, 'u');
@@ -916,7 +972,7 @@
     $('summary-win-rate').textContent = rate(total.win_rate);
     $('summary-ev-note').textContent = `Avg. EV ${percent(total.average_ev)} · all qualifying offers`;
     $('offer-note').textContent = f.book === 'best' ? `${count(total.selected)} qualifying saved lines/sides, each counted once at the best payout after fees. Match reference, method, dates and book when comparing with Analysis.`
-      : f.book ? `${count(total.selected)} qualifying offers at ${bookName(f.book)} for this strategy. Match reference, method, dates and book when comparing with Analysis.`
+      : f.book ? `${count(total.selected)} qualifying offers at ${bookSelectionName(f.book)} for this strategy.${selectedBooks(f.book).length > 1 ? ' The same bet at different books counts as separate offers.' : ''} Match reference, method, dates and book when comparing with Analysis.`
       : `${count(total.selected)} qualifying offers. The same bet at different books is an alternative offer, not a unique-bet portfolio. Books can qualify different selections.`;
     if (priceSource === 'opening') $('offer-note').textContent = `${count(total.selected)} qualifying opening offers. Both betting and reference prices use saved opening checkpoints. Books can have different selections; opening results are a separate sample from archived-odds results.`;
     $('book-ranking-title').textContent = f.book === 'best' ? 'Best available by prop' : 'Best betting books by prop';
@@ -977,7 +1033,7 @@
     for (const id of ['date-start', 'date-end']) { $(id).min = report.window.start; $(id).max = report.window.end; }
     const cells = reportCells(report);
     const books = [...new Set(cells.map(cell => cell.book))].sort((a, b) => a === 'best' ? -1 : b === 'best' ? 1 : a.localeCompare(b));
-    options('book-filter', books.map(book => [book, bookName(book)]), 'All books · separate offers', previous?.book, previous?.book ? bookName(previous.book) : null);
+    populateBookFilter(books, previous?.book ?? new URLSearchParams(location.search).get('book') ?? '');
     const props = [...new Set([...(sport === 'nfl' ? ['attd'] : []), ...cells.map(cell => cell.prop)])].sort((a, b) => compareProps(a, b, sport));
     options('market-filter', props.map(prop => [prop, propName(prop)]), 'All markets', previous?.prop, previous?.prop ? propName(previous.prop) : null);
     const previousReference = selectedReference(report, previous?.reference);
@@ -992,7 +1048,7 @@
     options('performers-method', shareMethods, null, shareMethod);
     if (!previous) $('performers-range').value = 'all';
     renderMethodology();
-    if (!previous) resetFilters();
+    if (!previous) resetFilters($('book-filter').value);
     else {
       // Retain custom dates exactly; a narrower replacement report must not silently clip them.
       $('date-start').value = previous.start;
@@ -1013,6 +1069,7 @@
     $('export').disabled = true;
   }
   function clearReport() {
+    closeBookMenu();
     report = null;
     publishedReport = null;
     priceSource = 'archive';
@@ -1114,7 +1171,36 @@
   }
   sportHeading();
   $('sport-filter').addEventListener('change', () => setSport($('sport-filter').value));
-  window.addEventListener('popstate', () => setSport(sportFromSearch(location.search)));
+  window.addEventListener('popstate', () => {
+    const next = sportFromSearch(location.search);
+    if (next !== sport) setSport(next);
+    else { setBookFilter(new URLSearchParams(location.search).get('book') || ''); render(); }
+  });
+  $('book-filter-button').addEventListener('click', () => {
+    if (!$('book-filter-menu').hidden) { closeBookMenu(); return; }
+    $('book-filter-menu').hidden = false;
+    $('book-filter-button').setAttribute('aria-expanded', 'true');
+    positionBookMenu();
+  });
+  $('book-filter-options').addEventListener('change', event => {
+    const input = event.target.closest('input[type="checkbox"]');
+    if (!input) return;
+    const previous = selectedBooks($('book-filter').value);
+    const books = previous === null || previous.includes('best') ? [input.value]
+      : input.checked ? [...previous, input.value] : previous.filter(book => book !== input.value);
+    setBookFilter(books.join(',') || 'none');
+    render();
+  });
+  $('book-filter-menu').addEventListener('click', event => {
+    const mode = event.target.closest('[data-book-mode]');
+    if (mode) { setBookFilter(mode.dataset.bookMode); render(); }
+  });
+  document.addEventListener('click', event => { if (!event.target.closest('.dv-book-filter')) closeBookMenu(); });
+  document.addEventListener('focusin', event => { if (!event.target.closest('.dv-book-filter')) closeBookMenu(); });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !$('book-filter-menu').hidden) { event.preventDefault(); closeBookMenu(true); }
+  });
+  window.addEventListener('resize', positionBookMenu);
   $('best-performers').addEventListener('click', () => {
     if (!report || filterError(filters())) return;
     renderPerformers();
@@ -1143,7 +1229,7 @@
   $('performers-copy').addEventListener('click', () => exportPerformers(true));
   $('performers-download').addEventListener('click', () => exportPerformers(false));
   $('refresh').addEventListener('click', refresh);
-  $('reset-filters').addEventListener('click', resetFilters);
+  $('reset-filters').addEventListener('click', () => resetFilters());
   $('price-source').addEventListener('change', () => {
     if (!publishedReport) return;
     const next = $('price-source').value;

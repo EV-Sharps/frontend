@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { aggregate, buildView, defaultStrategy, dateRange, availableDates, chartDates, easternDate, presetRange, sportFromSearch, configDescription, validateReport, exportCSV } = require('../devig-results.js');
+const { aggregate, buildView, buildPerformers, defaultStrategy, dateRange, availableDates, chartDates, easternDate, presetRange, sportFromSearch, configDescription, validateReport, exportCSV } = require('../devig-results.js');
 
 const cell = (overrides = {}) => ({ date: '2026-10-01', book: 'dk', prop: 'sog', reference: 'pn;1', method: 'worst',
   odds_band: '+100 to +199', selected: 15, wins: 6, losses: 4, pushes: 2, pending: 1, ungraded: 2, profit_units: 5, ev_sum: 40, ...overrides });
@@ -13,6 +13,47 @@ const csvRows = csv => {
   const rows = csv.trim().split('\r\n').map(line => [...line.matchAll(/"((?:[^\"]|\"\")*)"/g)].map(match => match[1].replaceAll('""', '"')));
   return rows.slice(1).map(row => Object.fromEntries(rows[0].map((heading, i) => [heading, row[i]])));
 };
+
+test('multiple books filter every breakdown, performers and CSV without pooling best available', () => {
+  const data = report();
+  data.cells.push(cell({ book: 'hr', profit_units: 1000 }));
+  data.best_cells = [cell({ book: 'best', profit_units: 5000 })];
+  const f = { ...filters, book: 'dk,fd,dk' }, view = buildView(data, f);
+  assert.equal(view.total.profit_units, 9);
+  assert.equal(view.total.settled, 36);
+  assert.deepEqual(new Set(view.books.map(row => row.book)), new Set(['dk', 'fd']));
+  assert.equal(view.days.reduce((sum, row) => sum + row.profit_units, 0), 9);
+  assert.equal(view.markets.reduce((sum, row) => sum + row.profit_units, 0), 9);
+  assert.equal(view.strategies.find(row => row.reference === 'pn;1' && row.method === 'worst').profit_units, 9);
+  assert.deepEqual(buildPerformers(data, f).rows.map(row => row.book), ['dk', 'fd']);
+  const rows = csvRows(exportCSV(view, f));
+  assert.ok(rows.every(row => row.book_filter === 'dk,fd,dk'));
+  assert.equal(rows.find(row => row.section === 'summary').net_units, '9');
+});
+
+test('best available stays exclusive and clearing books does not broaden to all books', () => {
+  const data = report();
+  data.best_cells = [cell({ book: 'best', profit_units: 50 })];
+  assert.deepEqual(buildView(data, { ...filters, book: 'fd,best' }), buildView(data, { ...filters, book: 'best' }));
+  assert.equal(buildView(data, { ...filters, book: 'none' }).total.selected, 0);
+  assert.deepEqual(buildPerformers(data, { ...filters, book: 'none' }).rows, []);
+  assert.equal(buildView(data, { ...filters, book: 'dk,unavailable' }).total.profit_units, 12);
+  assert.equal(buildView(data, { ...filters, book: '' }).total.profit_units, 9);
+});
+
+test('multiple books apply to opening prices and Kelly stakes independently', () => {
+  const data = report();
+  data.kelly_version = 1;
+  data.cells = data.cells.map(row => ({ ...row, kelly_stake_units: 2, kelly_profit_units: 1 }));
+  data.cells.push(cell({ book: 'hr', kelly_stake_units: 100, kelly_profit_units: 200 }));
+  data.opening_report = { ...data, price_source: 'opening', cells: data.cells.map(row => ({ ...row, kelly_profit_units: 3 })) };
+  const f = { ...filters, book: 'fd,dk', staking: 'quarter-kelly', priceSource: 'opening' };
+  const view = buildView(data, f);
+  assert.equal(view.total.stake_units, 6);
+  assert.equal(view.total.profit_units, 9);
+  assert.equal(view.total.roi, 150);
+  assert.deepEqual(buildPerformers(data, f).rows.map(row => row.book), ['fd', 'dk']);
+});
 
 test('one reference and method drive ROI; pushes count, unresolved offers do not', () => {
   const view = buildView(report(), filters);

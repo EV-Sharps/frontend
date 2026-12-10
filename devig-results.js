@@ -10,6 +10,7 @@
   const kellyCompactFields = [...compactDimensions, ...metrics, ...kellyMetrics, ...compactHits];
   const normalizedReports = new WeakMap();
   const decodedReports = new WeakMap();
+  const reportFilterOptions = new WeakMap();
   function referenceKey(id) {
     if (typeof id !== 'string') return null;
     const parts = id.trim().split(';');
@@ -363,8 +364,10 @@
     const columns = [...report.references].sort((a, b) => shareReferencePriority(a) - shareReferencePriority(b) || a.id.localeCompare(b.id));
     const cells = reportCells(report);
     const requestedBooks = selectedBooks(filters.book);
-    const books = requestedBooks ?? [...new Set(cells.filter(cell => cell.book !== 'best'
-      && (!filters.prop || cell.prop === filters.prop)).map(cell => cell.book))].sort(compareShareBooks);
+    const bookProps = reportFilterOptions.get(report)?.book_props;
+    const books = requestedBooks ?? [...new Set(bookProps
+      ? bookProps.filter(([book, prop]) => book !== 'best' && (!filters.prop || prop === filters.prop)).map(([book]) => book)
+      : cells.filter(cell => cell.book !== 'best' && (!filters.prop || cell.prop === filters.prop)).map(cell => cell.book))].sort(compareShareBooks);
     const combinations = new Map(), ambiguous = new Set();
     for (const cell of cells.filter(cell => matches(cell, filters, requestedBooks) && cell.method === method)) {
       const cellBucket = shareBucket(cell, report), key = JSON.stringify([cell.book, cell.reference]);
@@ -388,9 +391,10 @@
       return { reference, reason: null, row: { book, reference, method, bucket, ...total, ...bestHit(rows, report, bucket) } };
     }) })) };
   }
-  function defaultStrategy(report) {
+  function defaultStrategy(report, strategies) {
     report = normalizeReport(report);
-    const pairs = new Set(reportCells(report).map(cell => JSON.stringify([cell.reference, cell.method])));
+    const pairs = new Set(strategies ? strategies.map(([reference, method]) => JSON.stringify([selectedReference(report, reference), method]))
+      : reportCells(report).map(cell => JSON.stringify([cell.reference, cell.method])));
     if (pairs.has(JSON.stringify(['pn;1', 'worst']))) return { reference: 'pn;1', method: 'worst', fallback: false };
     for (const reference of report.references) for (const method of report.methods) {
       if (pairs.has(JSON.stringify([reference.id, method.id]))) return { reference: reference.id, method: method.id, fallback: true };
@@ -473,7 +477,7 @@
     }
     return data;
   }
-  async function resolveReport(data, { expectedSport, fetchPart, signal } = {}) {
+  async function resolveReport(data, { expectedSport, fetchPart, signal, priceSource, start, end } = {}) {
     const checkAbort = () => {
       if (signal?.aborted) {
         const error = new Error('The results request was cancelled.');
@@ -493,6 +497,23 @@
     const baseSource = shell.price_source || 'archive';
     const shells = { [baseSource]: shell };
     if (shell.opening_report !== undefined) shells.opening = shell.opening_report;
+    const scoped = priceSource !== undefined || start !== undefined || end !== undefined;
+    const source = priceSource || baseSource;
+    if (scoped && (!['archive', 'opening'].includes(source) || !shells[source] || (start !== undefined && !validDate(start))
+      || (end !== undefined && !validDate(end)) || (start && end && start > end))) invalid();
+    if (data.range_index_version !== undefined && data.range_index_version !== 1) invalid();
+    if (data.filter_options !== undefined) {
+      if (!data.filter_options || typeof data.filter_options !== 'object' || Array.isArray(data.filter_options)) invalid();
+      for (const source of Object.keys(shells)) {
+        const choices = data.filter_options[source];
+        if (!choices || !['books', 'props'].every(key => Array.isArray(choices[key])
+          && choices[key].every(value => typeof value === 'string'))) invalid();
+        for (const key of ['strategies', 'book_props']) {
+          if (choices[key] !== undefined && (!Array.isArray(choices[key]) || choices[key].some(pair => !Array.isArray(pair)
+            || pair.length !== 2 || pair.some(value => typeof value !== 'string')))) invalid();
+        }
+      }
+    }
     for (const source of Object.values(shells)) {
       if (source.version !== 1 || source.cells.length || (source.best_cells || []).length) invalid();
     }
@@ -514,12 +535,16 @@
         || !Number.isSafeInteger(part.raw_bytes) || part.raw_bytes <= 0 || part.raw_bytes > 128 * 1024 * 1024
         || !Number.isSafeInteger(part.gzip_bytes) || part.gzip_bytes <= 0 || part.gzip_bytes > 16 * 1024 * 1024
         || (part.best_cells && shells[part.source].best_cells === undefined)) invalid();
+      if (data.range_index_version === 1 && (!validDate(part.start) || !validDate(part.end)
+        || part.start > part.end || part.start < shell.window.start || part.end > shell.window.end)) invalid();
     }
-    const decoded = new Array(data.parts.length);
+    const parts = scoped ? data.parts.filter(part => part.source === source && (data.range_index_version !== 1
+      || ((!start || part.end >= start) && (!end || part.start <= end)))) : data.parts;
+    const decoded = new Array(parts.length);
     let cursor = 0, failed = false;
     const worker = async () => {
-      while (!failed && cursor < data.parts.length) {
-        const index = cursor++, descriptor = data.parts[index];
+      while (!failed && cursor < parts.length) {
+        const index = cursor++, descriptor = parts[index];
         try {
           checkAbort();
           const part = await fetchPart(descriptor);
@@ -529,6 +554,8 @@
           if ((report.price_source || 'archive') !== descriptor.source
             || metadata(report) !== expectedMetadata[descriptor.source]
             || report.cells.length !== descriptor.cells || (report.best_cells || []).length !== descriptor.best_cells) invalid();
+          if (data.range_index_version === 1 && [report.cells, report.best_cells || []]
+            .some(rows => rows.some(cell => cell.date < descriptor.start || cell.date > descriptor.end))) invalid();
           decoded[index] = report;
         } catch (error) {
           failed = true;
@@ -536,19 +563,23 @@
         }
       }
     };
-    await Promise.all(Array.from({ length: Math.min(4, data.parts.length) }, worker));
+    await Promise.all(Array.from({ length: Math.min(4, parts.length) }, worker));
     checkAbort();
     const assembled = Object.fromEntries(Object.entries(shells).map(([source, report]) => [source, {
       ...report, cells: [], ...(report.best_cells !== undefined ? { best_cells: [] } : {}),
     }]));
     // Requests finish independently, but sums and tie-breaks retain publication order.
     for (let index = 0; index < decoded.length; index++) {
-      const destination = assembled[data.parts[index].source];
+      const destination = assembled[parts[index].source];
       for (const row of decoded[index].cells) destination.cells.push(row);
       for (const row of decoded[index].best_cells || []) destination.best_cells.push(row);
     }
     if (shell.opening_report !== undefined) assembled[baseSource].opening_report = assembled.opening;
-    return validateReport(assembled[baseSource], data.sport);
+    const result = validateReport(assembled[baseSource], data.sport);
+    for (const source of Object.keys(shells)) {
+      if (data.filter_options?.[source]) reportFilterOptions.set(reportForSource(result, source), data.filter_options[source]);
+    }
+    return result;
   }
   function csvField(value) {
     let text = String(value ?? '');
@@ -627,6 +658,11 @@
   const timestamp = value => Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' ET' : 'Time unavailable';
   let report = null, view = null, requestVersion = 0, controller = null, pending = null;
   let publishedReport = null, priceSource = 'archive', priceSourcePreference = 'archive';
+  let publishedManifest = null, loadedScope = null, activeScopeKey = null;
+  const scopeKey = f => JSON.stringify([f.priceSource, f.start, f.end]);
+  const scopeCovers = f => loadedScope && loadedScope.priceSource === f.priceSource
+    && f.start >= loadedScope.start && f.end <= loadedScope.end;
+  const sourceOptions = () => publishedManifest?.filter_options?.[priceSource];
   try { if (localStorage.getItem('devig_results_price_source') === 'opening') priceSourcePreference = 'opening'; } catch (_) {}
   let staking = 'flat', stakingPreference = 'flat';
   try { if (localStorage.getItem('devig_results_staking') === 'quarter-kelly') stakingPreference = 'quarter-kelly'; } catch (_) {}
@@ -847,7 +883,7 @@
   }
   function resetFilters(book = '') {
     if (!report) return;
-    const strategy = defaultStrategy(report);
+    const strategy = defaultStrategy(report, sourceOptions()?.strategies);
     $('date-start').value = report.window.start;
     $('date-end').value = report.window.end;
     $('date-preset').value = 'published';
@@ -938,6 +974,21 @@
   }
   function render() {
     if (!report) return;
+    const requested = filters(), requestedError = filterError(requested);
+    if (!requestedError && publishedManifest && !scopeCovers(requested)) {
+      closePerformers();
+      $('export').disabled = $('best-performers').disabled = true;
+      notice('request-status', 'Loading results for the selected dates and prices…');
+      if (activeScopeKey !== scopeKey(requested)) refresh(true, requested);
+      return;
+    }
+    if (pending && activeScopeKey && activeScopeKey !== scopeKey(requested)) {
+      requestVersion++;
+      controller?.abort(); pending = null; controller = null; activeScopeKey = null;
+      $('refresh').disabled = false;
+      $('report-content').setAttribute('aria-busy', 'false');
+      notice('request-status', '');
+    }
     renderStaking();
     syncBookFilter();
     const url = new URL(location.href), selected = $('book-filter').value;
@@ -1031,10 +1082,10 @@
     $('report-window').textContent = `${dayLabel(report.window.start)}–${dayLabel(report.window.end)} · ${report.window.days || dateRange(report.window.start, report.window.end).length} days · ET`;
     $('generated').textContent = `Published ${timestamp(report.generated_at)}`;
     for (const id of ['date-start', 'date-end']) { $(id).min = report.window.start; $(id).max = report.window.end; }
-    const cells = reportCells(report);
-    const books = [...new Set(cells.map(cell => cell.book))].sort((a, b) => a === 'best' ? -1 : b === 'best' ? 1 : a.localeCompare(b));
+    const choices = sourceOptions(), cells = choices ? [] : reportCells(report);
+    const books = [...new Set(choices?.books || cells.map(cell => cell.book))].sort((a, b) => a === 'best' ? -1 : b === 'best' ? 1 : a.localeCompare(b));
     populateBookFilter(books, previous?.book ?? new URLSearchParams(location.search).get('book') ?? '');
-    const props = [...new Set([...(sport === 'nfl' ? ['attd'] : []), ...cells.map(cell => cell.prop)])].sort((a, b) => compareProps(a, b, sport));
+    const props = [...new Set([...(sport === 'nfl' ? ['attd'] : []), ...(choices?.props || cells.map(cell => cell.prop))])].sort((a, b) => compareProps(a, b, sport));
     options('market-filter', props.map(prop => [prop, propName(prop)]), 'All markets', previous?.prop, previous?.prop ? propName(previous.prop) : null);
     const previousReference = selectedReference(report, previous?.reference);
     options('reference-filter', report.references.map(item => [item.id, referenceName(item.id)]), null, previousReference, previousReference ? referenceName(previousReference) : null);
@@ -1072,6 +1123,7 @@
     closeBookMenu();
     report = null;
     publishedReport = null;
+    publishedManifest = null; loadedScope = null; activeScopeKey = null;
     priceSource = 'archive';
     $('price-source').value = priceSource;
     $('price-source').querySelector('option[value="opening"]').disabled = true;
@@ -1090,8 +1142,12 @@
     $('date-preset').value = 'published';
     notice('filter-status', '');
   }
-  function refresh() {
-    if (pending) return pending;
+  function refresh(reuseManifest = false, requestedFilters = null) {
+    reuseManifest = reuseManifest === true && !!publishedManifest;
+    if (pending && !reuseManifest) return pending;
+    if (reuseManifest) {
+      requestVersion++; controller?.abort(); pending = null;
+    }
     const version = requestVersion;
     const requestedSport = sport;
     controller = new AbortController();
@@ -1101,15 +1157,33 @@
     $('report-content').setAttribute('aria-busy', 'true');
     pending = (async () => {
       try {
-        const response = await fetch(`${localPreview ? '' : API_BASE}/api/devig-results?sport=${requestedSport}`, { cache: 'no-store', signal: activeController.signal });
+        let raw = publishedManifest;
+        if (!reuseManifest) {
+          const response = await fetch(`${localPreview ? '' : API_BASE}/api/devig-results?sport=${requestedSport}`, { cache: 'no-cache', signal: activeController.signal });
+          if (version !== requestVersion) return;
+          if (response.status === 404 || response.status === 503) throw new Error(`No ${requestedSport.toUpperCase()} devig report has been published yet. Results appear after the archived report is built.`);
+          if (!response.ok) throw new Error('Unable to load the published results. Please try again.');
+          raw = await response.json();
+        }
         if (version !== requestVersion) return;
-        if (response.status === 404 || response.status === 503) throw new Error(`No ${requestedSport.toUpperCase()} devig report has been published yet. Results appear after the archived report is built.`);
-        if (!response.ok) throw new Error('Unable to load the published results. Please try again.');
-        const data = await resolveReport(await response.json(), {
+        const previous = requestedFilters || (report ? filters() : null);
+        const shell = raw?.version === 3 ? validateReport(raw.report, requestedSport) : validateReport(raw, requestedSport);
+        const selectedSource = (previous?.priceSource || priceSourcePreference) === 'opening' && shell.opening_report ? 'opening' : shell.price_source || 'archive';
+        const preset = presetRange(previous ? $('date-preset').value : requestedSport === 'nfl' ? 'season' : 'l7', shell);
+        const range = previous ? preset || previous : preset.available ? preset : shell.window;
+        const selection = { priceSource: selectedSource, start: range.start, end: range.end };
+        // Keep invalid/custom dates visible for the normal filter error; never
+        // silently clip them or substitute a different season's results.
+        const validRange = validDate(selection.start) && validDate(selection.end) && selection.start <= selection.end;
+        const scope = raw.version === 3 ? { priceSource: selectedSource,
+          ...(validRange ? { start: selection.start, end: selection.end } : {}) } : {};
+        activeScopeKey = scopeKey(selection);
+        const data = await resolveReport(raw, {
+          ...scope,
           expectedSport: requestedSport, signal: activeController.signal,
           fetchPart: async part => {
             const response = await fetch(`${localPreview ? '' : API_BASE}/api/devig-results?sport=${requestedSport}&part=${encodeURIComponent(part.dataset)}`, {
-              cache: 'no-store', signal: activeController.signal,
+              cache: 'force-cache', signal: activeController.signal,
             });
             if (!response.ok) {
               const error = new Error('Unable to load all published results. Please refresh to try again.');
@@ -1120,8 +1194,11 @@
           },
         });
         if (version !== requestVersion) return;
+        publishedManifest = raw.version === 3 ? raw : null;
+        loadedScope = raw.version === 3 ? { priceSource: selectedSource,
+          ...(raw.range_index_version === 1 && validRange ? { start: selection.start, end: selection.end } : shell.window) } : null;
         acceptReport(data);
-        notice('request-status', '');
+        if (version === requestVersion) notice('request-status', '');
       } catch (error) {
         if (version !== requestVersion) return;
         const message = error.name === 'AbortError' ? 'The request timed out. Please refresh to try again.' : error.message;
@@ -1129,7 +1206,7 @@
         if (!report) $('generated').textContent = 'Report unavailable';
       } finally {
         clearTimeout(timeout);
-        if (version === requestVersion) { pending = null; controller = null; $('refresh').disabled = false; $('report-content').setAttribute('aria-busy', 'false'); }
+        if (version === requestVersion) { pending = null; controller = null; activeScopeKey = null; $('refresh').disabled = false; $('report-content').setAttribute('aria-busy', 'false'); }
       }
     })();
     return pending;
@@ -1236,7 +1313,8 @@
     if (!['archive', 'opening'].includes(next) || (next === 'opening' && !publishedReport.opening_report)) return;
     priceSourcePreference = next;
     try { localStorage.setItem('devig_results_price_source', next); } catch (_) {}
-    acceptReport(publishedReport);
+    if (publishedManifest) { priceSource = next; render(); }
+    else acceptReport(publishedReport);
   });
   for (const [id, mode] of [['staking-flat', 'flat'], ['staking-kelly', 'quarter-kelly']]) $(id).addEventListener('click', () => {
     if (!report || (mode === 'quarter-kelly' && !supportsKelly(report))) return;

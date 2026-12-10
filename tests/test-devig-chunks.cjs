@@ -46,7 +46,7 @@ function packed(source) {
   });
   return data;
 }
-function fixture({ opening = true, standalone = false, many = false } = {}) {
+function fixture({ opening = true, standalone = false, many = false, indexed = false } = {}) {
   const report = sourceReport(standalone ? 'opening' : 'archive');
   if (opening && !standalone) report.opening_report = sourceReport('opening');
   if (many) report.cells = Array.from({ length: 9 }, (_, i) => cell({ ev_sum: i + 0.12345678 }));
@@ -63,13 +63,85 @@ function fixture({ opening = true, standalone = false, many = false } = {}) {
       const digest = createHash('sha256').update(raw).digest('hex');
       const descriptor = { dataset: `devig_results_nba_part_${digest}`, digest, source: source.price_source,
         cells: slice.cells.length, best_cells: slice.best_cells.length, raw_bytes: raw.length, gzip_bytes: gzipSync(raw).length };
+      if (indexed) {
+        const dates = [...slice.cells, ...slice.best_cells].map(row => row.date).sort();
+        Object.assign(descriptor, { start: dates[0], end: dates.at(-1) });
+      }
       manifest.parts.push(descriptor);
       payloads.set(descriptor.dataset, part);
     }
   }
+  if (indexed) {
+    manifest.range_index_version = 1;
+    manifest.filter_options = Object.fromEntries([report, report.opening_report].filter(Boolean).map(source => {
+      const rows = [...source.cells, ...source.best_cells];
+      return [source.price_source, { books: [...new Set(rows.map(row => row.book))], props: [...new Set(rows.map(row => row.prop))],
+        book_props: [...new Set(rows.map(row => JSON.stringify([row.book, row.prop])))].map(pair => JSON.parse(pair)) }];
+    }));
+  }
   return { report, manifest, payloads, fetchPart: async descriptor => payloads.get(descriptor.dataset) };
 }
 const filters = { start: '2026-11-01', end: '2026-11-03', book: '', prop: '', reference: 'pn;1', method: 'probit', minimum: 1, profitableOnly: false };
+
+for (const priceSource of ['archive', 'opening']) {
+  test(`date-indexed ${priceSource} loads only overlapping parts and preserves every selected result`, async () => {
+    const f = fixture({ indexed: true }), reads = [];
+    const scope = { priceSource, start: '2026-11-03', end: '2026-11-03' };
+    const loaded = await resolveReport(f.manifest, { ...scope, fetchPart: async part => {
+      reads.push(part); return f.fetchPart(part);
+    } });
+    assert.equal(reads.length, 1);
+    assert.equal(reads[0].source, priceSource);
+    for (const staking of ['flat', 'quarter-kelly']) for (const book of ['', 'fd', 'fd,dk', 'best', 'none']) {
+      const selected = { ...filters, ...scope, staking, book };
+      const actual = buildView(loaded, selected), expected = buildView(f.report, selected);
+      assert.deepEqual(actual, expected);
+      assert.equal(exportCSV(actual, selected), exportCSV(expected, selected));
+      assert.deepEqual(buildPerformers(loaded, selected), buildPerformers(f.report, selected));
+    }
+  });
+  test(`older manifests still defer the unused source for ${priceSource}`, async () => {
+    const f = fixture(), reads = [];
+    const loaded = await resolveReport(f.manifest, { priceSource, start: filters.start, end: filters.end,
+      fetchPart: async part => { reads.push(part); return f.fetchPart(part); } });
+    assert.equal(reads.length, 4);
+    assert.ok(reads.every(part => part.source === priceSource));
+    assert.deepEqual(buildView(loaded, { ...filters, priceSource }), buildView(f.report, { ...filters, priceSource }));
+  });
+}
+
+test('date index remains lossless for full-report consumers and an empty date range makes no part requests', async () => {
+  const f = fixture({ indexed: true });
+  assert.deepEqual(await resolveReport(f.manifest, { fetchPart: f.fetchPart }), f.report);
+  const loaded = await resolveReport(f.manifest, { priceSource: 'archive', start: '2026-11-01', end: '2026-11-01',
+    fetchPart: () => assert.fail('No cells on this date') });
+  assert.deepEqual(loaded.cells, []);
+  assert.deepEqual(loaded.best_cells, []);
+});
+
+for (const bounds of [{ start: 'invalid' }, { start: '2026-11-03', end: '2026-11-02' },
+  { start: '2026-10-01' }, { end: '2026-12-01' }, { start: null }, { end: undefined }]) {
+  test(`invalid date index rejects the entire manifest before fetching: ${JSON.stringify(bounds)}`, async () => {
+    const f = fixture({ indexed: true }); Object.assign(f.manifest.parts[0], bounds);
+    await assert.rejects(resolveReport(f.manifest, { fetchPart: () => assert.fail('Invalid manifest') }), /invalid result parts/);
+  });
+}
+
+test('loaded cells cannot fall outside the advertised part dates', async () => {
+  const f = fixture({ indexed: true });
+  f.manifest.parts[0].start = f.manifest.parts[0].end = '2026-11-01';
+  await assert.rejects(resolveReport(f.manifest, { fetchPart: f.fetchPart }), /invalid result parts/);
+});
+
+test('invalid scope and filter metadata fail before any data is fetched', async () => {
+  const f = fixture({ indexed: true });
+  const fetchPart = () => assert.fail('Invalid manifest or scope must not fetch');
+  for (const scope of [{ priceSource: '__proto__' }, { start: 'invalid' }, { start: filters.end, end: filters.start }]) {
+    await assert.rejects(resolveReport(f.manifest, { ...scope, fetchPart }), /invalid result parts/);
+  }
+  f.manifest.filter_options.archive.book_props = ['bad pair'];
+  await assert.rejects(resolveReport(f.manifest, { fetchPart }), /invalid result parts/);
+});
 
 test('chunked reports preserve every cell, metadata, source, Kelly view, CSV, and share result', async () => {
   const { report, manifest, fetchPart } = fixture();

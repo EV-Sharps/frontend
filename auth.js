@@ -101,6 +101,104 @@ function cacheProfile(data) {
 	} catch (e) {}
 }
 
+let authSessionRead = null;
+let authSessionRevision = 0;
+let authSessionListening = false;
+let authPageStarted = false;
+let authChangeTimer = null;
+
+function syncPageSession(session) {
+	const previousToken = ACCESS_TOKEN;
+	const previousUser = CURR_SESSION?.user?.id;
+	CURR_SESSION = session || null;
+	ACCESS_TOKEN = session?.access_token || '';
+	if (previousToken !== ACCESS_TOKEN || previousUser !== session?.user?.id) authSessionRevision++;
+	if (!session || (CURR_USER && CURR_USER.id !== session.user?.id)) {
+		CURR_USER = null;
+		try { localStorage.removeItem('cached_profile'); } catch (_) {}
+	}
+	if (!authPageStarted || previousUser !== session?.user?.id) {
+		for (const el of document.querySelectorAll('.loggedIn')) el.style.display = session ? '' : 'none';
+		for (const el of document.querySelectorAll('.loggedOut')) el.style.display = session ? 'none' : '';
+		if (!session) {
+			const upgradeButton = document.querySelector('#upgrade');
+			if (upgradeButton) upgradeButton.style.display = 'none';
+		}
+	}
+	if (authPageStarted && previousToken !== ACCESS_TOKEN) {
+		// Supabase invokes auth callbacks while coordinating its session lock.
+		// Update the token synchronously; do not call its APIs inside that callback.
+		clearTimeout(authChangeTimer);
+		authChangeTimer = setTimeout(() => {
+			authChangeTimer = null;
+			window.dispatchEvent(new Event('ev-auth-changed'));
+			const current = CURR_SESSION;
+			if (current && CURR_USER?.id !== current.user.id) {
+				upsertProfile(current).then(() => {
+					if (CURR_SESSION?.user?.id === current.user.id) hydrateAfterProfileLoad();
+				}).catch(() => {});
+			}
+		}, 0);
+	}
+}
+
+// getSession reads Supabase's current session and renews expired access tokens.
+// Share that work across visibility, polling, SSE and manual refresh requests.
+async function getFreshAccessToken({ forceRefresh = false, rejectedToken = ACCESS_TOKEN } = {}) {
+	if (!ENABLE_AUTH) return ACCESS_TOKEN;
+	if (!SB?.auth) throw new Error('Sign-in is unavailable. Reload the page to reconnect.');
+	if (authSessionRead) {
+		const token = await authSessionRead;
+		if (!forceRefresh || token !== rejectedToken) return token;
+		if (authSessionRead) return getFreshAccessToken({ forceRefresh, rejectedToken });
+	}
+	const revision = authSessionRevision;
+	let timer;
+	let expired = false;
+	const read = (async () => {
+		let result = await SB.auth.getSession();
+		if (result.error) throw result.error;
+		let session = result.data?.session || null;
+		if (expired || (authSessionRevision !== revision && session?.access_token !== CURR_SESSION?.access_token)) return ACCESS_TOKEN;
+		const nearExpiry = session?.expires_at && session.expires_at * 1000 <= Date.now() + 60000;
+		if (session && (nearExpiry || (forceRefresh && session.access_token === rejectedToken))) {
+			result = await SB.auth.refreshSession();
+			if (result.error) throw result.error;
+			session = result.data?.session || null;
+		}
+		// A late response must not restore a session after another tab signs out
+		// or switches accounts, nor overwrite a newer TOKEN_REFRESHED event.
+		if (expired || (authSessionRevision !== revision && session?.access_token !== CURR_SESSION?.access_token)) return ACCESS_TOKEN;
+		syncPageSession(session);
+		return ACCESS_TOKEN;
+	})();
+	const timeout = new Promise((_, reject) => {
+		timer = setTimeout(() => { expired = true; reject(new Error('Session refresh timed out')); }, 12000);
+	});
+	authSessionRead = Promise.race([read, timeout]).catch(() => {
+		const error = new Error('Unable to refresh your sign-in. Retry to reload your member data.');
+		error.code = 'AUTH_REFRESH_FAILED';
+		throw error;
+	}).finally(() => { clearTimeout(timer); authSessionRead = null; });
+	return authSessionRead;
+}
+
+function listenForPageSession() {
+	if (authSessionListening || !ENABLE_AUTH || !SB?.auth) return;
+	authSessionListening = true;
+	SB.auth.onAuthStateChange?.((_event, session) => syncPageSession(session));
+	const resume = () => {
+		if (document.visibilityState !== 'hidden') getFreshAccessToken().then(() => {
+			// A token event may have arrived while this tab was hidden. Reconcile
+			// it on return even if the user has paused automatic table refresh.
+			if (authPageStarted) window.dispatchEvent(new Event('ev-auth-changed'));
+		}).catch(() => {});
+	};
+	document.addEventListener?.('visibilitychange', resume);
+	window.addEventListener?.('pageshow', resume);
+	window.addEventListener?.('online', resume);
+}
+
 async function logout() {
 	await SB.auth.signOut();
 	try { localStorage.removeItem('cached_profile'); } catch (e) {}
@@ -113,7 +211,7 @@ async function upsertProfile(session) {
 		.eq('id', session.user.id)
 		.maybeSingle();
 
-	CURR_SESSION = session;
+	if (CURR_SESSION?.user?.id !== session.user.id) return;
 	CURR_USER = data;
 	cacheProfile(data);
 	// Sync page favorites from Supabase into localStorage
@@ -146,6 +244,7 @@ async function upsertProfile(session) {
 			}])
 			.select()
 			.single();
+		if (CURR_SESSION?.user?.id !== session.user.id) return;
 		if (insertError) {
 			console.error("Insert profile error: ", insertError);
 			return;
@@ -557,10 +656,12 @@ async function upgrade(tier) {
 async function handleSession() {
 	let session = null;
 	if (ENABLE_AUTH) {
-		document.querySelector("#auth-buttons").style.display = "flex";
+		const authButtons = document.querySelector("#auth-buttons");
+		if (authButtons) authButtons.style.display = "flex";
 		if (IS_PACKAGED_APP) await window.EVNative?.authReady;
-		const res = await SB.auth.getSession();
-		session = res.data?.session;
+		listenForPageSession();
+		try { await getFreshAccessToken(); } catch (_) { /* The data loader offers a retry. */ }
+		session = CURR_SESSION;
 		if (session) {
 			if (session.access_token) {
 				ACCESS_TOKEN = session.access_token;
@@ -588,11 +689,13 @@ async function handleSession() {
 
 	if (typeof initOddsTableScale === 'function') initOddsTableScale();
 	if (typeof applyDevigWindowSize === 'function') applyDevigWindowSize();
+	authPageStarted = true;
 	initPageData();
 
 	if (ENABLE_AUTH && session) {
 		// make sure row exists in profile; runs in the background, doesn't block content above
 		await upsertProfile(session);
+		if (CURR_SESSION?.user?.id !== session.user.id) return;
 		if (finishAuthReturn(session)) return { redirected: true };
 		hydrateAfterProfileLoad();
 	}

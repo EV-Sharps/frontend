@@ -1,0 +1,165 @@
+<div id="ev-color-options">
+  <div class="viz-carousel" aria-label="EV Sharps color schemes">
+    <section data-variant="Charcoal & Brass" aria-label="Charcoal and brass color scheme">
+      <div class="ev-palette" data-palette="brass" aria-label="Charcoal and brass palette"></div>
+    </section>
+    <section data-variant="Paper & Forest" aria-label="Paper and forest color scheme" hidden>
+      <div class="ev-palette" data-palette="forest" aria-label="Paper and forest palette"></div>
+    </section>
+    <section data-variant="Carbon & Orange" aria-label="Carbon and orange color scheme" hidden>
+      <div class="ev-palette" data-palette="orange" aria-label="Carbon and orange palette"></div>
+    </section>
+  </div>
+  <template id="ev-palette-template">
+    <header class="ev-masthead">
+      <span class="ev-wordmark"><span class="ev-plus">+</span>EV Sharps<span class="ev-brand-rule" aria-hidden="true"></span></span>
+      <span class="ev-demo">Palette preview · Sample data</span>
+    </header>
+    <nav class="ev-navigation" aria-label="Sample page navigation">
+      <span class="ev-current">Player props</span><span>Movement</span><span>Devig results</span>
+    </nav>
+    <div class="ev-main">
+      <div class="ev-heading"><div><span class="ev-league">NHL / GOALSCORERS</span><h2>Anytime goalscorer</h2></div><button type="button" class="ev-save cursor-interaction">Save view</button></div>
+      <div class="ev-filterbar">
+        <span><span class="ev-label">Devig</span> Pinnacle · Worst-case</span>
+        <span><span class="ev-label">Books</span> All books</span>
+        <span><span class="ev-label">EV</span> Any</span>
+      </div>
+      <div class="ev-performance"><span class="ev-active-mark" aria-hidden="true"></span><span>Last 7 days</span><span class="ev-gain">+8.2u</span><span class="ev-muted">44–31 record</span><span class="ev-period">Flat 1u</span></div>
+      <table class="ev-odds-table">
+        <caption>Illustrative odds for comparing color schemes</caption>
+        <thead><tr><th scope="col">Player / market</th><th scope="col">Book</th><th scope="col">Price</th><th scope="col">Fair value</th><th scope="col">EV</th></tr></thead>
+        <tbody>
+          <tr><th scope="row"><span>Seth Jarvis</span><small>CAR · o0.5 ATGS</small></th><td data-label="Book">FanDuel</td><td data-label="Price" class="ev-price">+210</td><td data-label="Fair value">+195</td><td data-label="EV" class="ev-gain">+5.1%</td></tr>
+          <tr><th scope="row"><span>Brett Howden</span><small>VGK · o0.5 ATGS</small></th><td data-label="Book">Hard Rock</td><td data-label="Price" class="ev-price">+375</td><td data-label="Fair value">+355</td><td data-label="EV" class="ev-gain">+4.4%</td></tr>
+          <tr><th scope="row"><span>Wyatt Johnston</span><small>DAL · o0.5 ATGS</small></th><td data-label="Book">DraftKings</td><td data-label="Price" class="ev-price">+190</td><td data-label="Fair value">+180</td><td data-label="EV" class="ev-gain">+3.6%</td></tr>
+          <tr><th scope="row"><span>Kyle Connor</span><small>WPG · o0.5 ATGS</small></th><td data-label="Book">BetMGM</td><td data-label="Price" class="ev-price">+125</td><td data-label="Fair value">+135</td><td data-label="EV" class="ev-loss">−4.3%</td></tr>
+        </tbody>
+      </table>
+      <div class="ev-table-footer"><span class="ev-save-status" aria-live="polite">4 sample lines</span><span>Illustrative prices · Not live odds</span></div>
+    </div>
+    <footer class="ev-swatches" aria-label="Palette colors"></footer>
+  </template>
+</div>
+<style>
+  #ev-color-options { width:100%; }
+  #ev-color-options [hidden] { display:none !important; }
+  #ev-color-options .ev-palette {
+    --ev-bg:#191A18; --ev-panel:#232521; --ev-text:#F0EEE6; --ev-muted:#A8ABA0;
+    --ev-accent:#D2B16B; --ev-border:#3B3F35; --ev-positive:#8CC6A1; --ev-negative:#E59384;
+    --ev-on-accent:#191A18; color-scheme:dark;
+    box-sizing:border-box; width:100%; min-height:565px; background:var(--ev-bg); color:var(--ev-text);
+    font-family:Arial,Helvetica,sans-serif; font-size:14px; line-height:1.45;
+    border:1px solid var(--ev-border); border-radius:5px; overflow:hidden;
+  }
+  #ev-color-options .ev-palette * { box-sizing:border-box; }
+  #ev-color-options .ev-masthead { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:21px 24px 17px; border-bottom:1px solid var(--ev-border); }
+  #ev-color-options .ev-wordmark { display:inline-flex; align-items:center; gap:1px; font-size:21px; font-weight:750; letter-spacing:-.7px; white-space:nowrap; }
+  #ev-color-options .ev-plus { color:var(--ev-accent); padding-right:2px; }
+  #ev-color-options .ev-brand-rule { width:22px; height:3px; margin-left:12px; background:var(--ev-accent); }
+  #ev-color-options .ev-demo { color:var(--ev-muted); font-size:11px; text-align:right; }
+  #ev-color-options .ev-navigation { display:flex; gap:25px; padding:0 24px; color:var(--ev-muted); font-size:12px; background:var(--ev-panel); border-bottom:1px solid var(--ev-border); }
+  #ev-color-options .ev-navigation > span { padding:13px 0 11px; white-space:nowrap; }
+  #ev-color-options .ev-navigation .ev-current { color:var(--ev-text); border-bottom:2px solid var(--ev-accent); }
+  #ev-color-options .ev-main { padding:22px 24px 0; }
+  #ev-color-options .ev-heading { display:flex; align-items:center; justify-content:space-between; gap:14px; margin-bottom:19px; }
+  #ev-color-options .ev-league { font-size:10px; letter-spacing:1.3px; color:var(--ev-muted); }
+  #ev-color-options h2 { margin:5px 0 0; color:var(--ev-text); font-size:23px; font-weight:650; line-height:1.15; letter-spacing:-.65px; }
+  #ev-color-options .ev-save { background:var(--ev-accent); color:var(--ev-on-accent); border:1px solid var(--ev-accent); padding:9px 13px; border-radius:3px; font-family:inherit; font-size:12px; font-weight:650; white-space:nowrap; }
+  #ev-color-options .ev-save[aria-pressed="true"] { background:var(--ev-panel); color:var(--ev-text); }
+  #ev-color-options .ev-filterbar { display:flex; flex-wrap:wrap; gap:9px 25px; padding:12px 0; border-top:1px solid var(--ev-border); border-bottom:1px solid var(--ev-border); font-size:12px; }
+  #ev-color-options .ev-label { color:var(--ev-muted); margin-right:6px; }
+  #ev-color-options .ev-performance { display:flex; flex-wrap:wrap; align-items:center; gap:9px 15px; padding:14px 0; font-size:12px; font-variant-numeric:tabular-nums; }
+  #ev-color-options .ev-active-mark { background:var(--ev-accent); width:5px; height:5px; }
+  #ev-color-options .ev-muted { color:var(--ev-muted); }
+  #ev-color-options .ev-period { margin-left:auto; color:var(--ev-muted); }
+  #ev-color-options .ev-odds-table { border-collapse:collapse; width:100%; font-size:13px; font-variant-numeric:tabular-nums; }
+  #ev-color-options caption { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+  #ev-color-options .ev-odds-table thead { background:var(--ev-panel); }
+  #ev-color-options .ev-odds-table th, #ev-color-options .ev-odds-table td { text-align:right; padding:12px 10px; border-bottom:1px solid var(--ev-border); }
+  #ev-color-options .ev-odds-table thead th { color:var(--ev-muted); font-size:11px; font-weight:400; padding-top:9px; padding-bottom:9px; white-space:nowrap; }
+  #ev-color-options .ev-odds-table th:first-child { text-align:left; }
+  #ev-color-options .ev-odds-table tbody th { font-weight:550; }
+  #ev-color-options .ev-odds-table small { display:block; font-size:10px; font-weight:400; color:var(--ev-muted); margin-top:2px; }
+  #ev-color-options .ev-price { font-weight:650; }
+  #ev-color-options .ev-gain { color:var(--ev-positive); }
+  #ev-color-options .ev-loss { color:var(--ev-negative); }
+  #ev-color-options .ev-table-footer { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; padding:12px 0 18px; font-size:10px; color:var(--ev-muted); }
+  #ev-color-options .ev-swatches { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; padding:15px 24px 17px; border-top:1px solid var(--ev-border); background:var(--ev-panel); }
+  #ev-color-options .ev-swatch { display:grid; grid-template-columns:21px minmax(0,1fr); align-items:center; gap:8px; font-size:10px; color:var(--ev-muted); }
+  #ev-color-options .ev-swatch-color { width:21px; height:26px; background:var(--ev-swatch-color); border:1px solid var(--ev-border); border-radius:2px; }
+  #ev-color-options .ev-swatch b { display:block; font-size:11px; color:var(--ev-text); font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-weight:400; }
+  @media (max-width:520px) {
+    #ev-color-options .ev-palette { min-height:850px; }
+    #ev-color-options .ev-masthead { padding:17px 14px 14px; gap:12px; }
+    #ev-color-options .ev-wordmark { font-size:19px; }
+    #ev-color-options .ev-demo { max-width:108px; }
+    #ev-color-options .ev-brand-rule { display:none; }
+    #ev-color-options .ev-navigation { padding:0 14px; gap:19px; }
+    #ev-color-options .ev-main { padding:20px 14px 0; }
+    #ev-color-options h2 { font-size:21px; }
+    #ev-color-options .ev-heading { align-items:flex-start; gap:10px; }
+    #ev-color-options .ev-save { padding:9px 10px; margin-top:17px; }
+    #ev-color-options .ev-filterbar { gap:9px 18px; }
+    #ev-color-options .ev-performance { gap:7px 10px; }
+    #ev-color-options .ev-period { margin-left:0; }
+    #ev-color-options .ev-odds-table, #ev-color-options .ev-odds-table tbody { display:block; }
+    #ev-color-options .ev-odds-table thead { display:none; }
+    #ev-color-options .ev-odds-table tr { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); border:1px solid var(--ev-border); border-radius:3px; margin-bottom:9px; background:var(--ev-panel); }
+    #ev-color-options .ev-odds-table th:first-child { grid-column:1/-1; padding:10px 10px 8px; }
+    #ev-color-options .ev-odds-table tbody th { display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:14px; }
+    #ev-color-options .ev-odds-table small { white-space:nowrap; font-size:10px; }
+    #ev-color-options .ev-odds-table td { text-align:left; padding:8px 6px 10px; border:0; font-size:12px; }
+    #ev-color-options .ev-odds-table td:first-of-type { padding-left:10px; }
+    #ev-color-options .ev-odds-table td::before { content:attr(data-label); display:block; color:var(--ev-muted); font-size:10px; font-weight:400; margin-bottom:4px; white-space:nowrap; }
+    #ev-color-options .ev-table-footer { padding-top:2px; padding-bottom:15px; }
+    #ev-color-options .ev-swatches { grid-template-columns:repeat(2,minmax(0,1fr)); padding:14px; gap:13px; }
+  }
+  @media (pointer:coarse) { #ev-color-options .ev-save { min-height:44px; } }
+</style>
+<script>
+(() => {
+  const root = document.getElementById('ev-color-options');
+  const template = document.getElementById('ev-palette-template');
+  const palettes = {
+    brass: { background:'#191A18', panel:'#232521', text:'#F0EEE6', accent:'#D2B16B', muted:'#A8ABA0', border:'#3B3F35', positive:'#8CC6A1', negative:'#E59384', onAccent:'#191A18', scheme:'dark' },
+    forest: { background:'#F2F0E8', panel:'#FCFBF6', text:'#242C27', accent:'#285C45', muted:'#626E64', border:'#D2D9CB', positive:'#1F6946', negative:'#AA4037', onAccent:'#FCFBF6', scheme:'light' },
+    orange: { background:'#151515', panel:'#202020', text:'#F0EFEB', accent:'#F29B69', muted:'#AAAAA5', border:'#3A3A37', positive:'#93C9A7', negative:'#E99494', onAccent:'#151515', scheme:'dark' }
+  };
+  root.querySelectorAll('.ev-palette').forEach(surface => {
+    surface.appendChild(template.content.cloneNode(true));
+    const state = { ...palettes[surface.dataset.palette] };
+    const swatches = surface.querySelector('.ev-swatches');
+    const labels = [['background','Base'], ['panel','Surface'], ['text','Text'], ['accent','Accent']];
+    labels.forEach(([key,label]) => {
+      const item = document.createElement('span'); item.className='ev-swatch'; item.dataset.token=key;
+      const color = document.createElement('span'); color.className='ev-swatch-color'; color.setAttribute('aria-hidden','true');
+      const content = document.createElement('span'); content.append(document.createTextNode(label)); content.appendChild(document.createElement('b'));
+      item.append(color,content); swatches.appendChild(item);
+    });
+    function render() {
+      const properties = { background:'bg', panel:'panel', text:'text', accent:'accent', muted:'muted', border:'border', positive:'positive', negative:'negative', onAccent:'on-accent' };
+      Object.entries(properties).forEach(([key,css])=>surface.style.setProperty('--ev-'+css,state[key]));
+      surface.style.colorScheme=state.scheme;
+      swatches.querySelectorAll('[data-token]').forEach(item=>{
+        const value=state[item.dataset.token];
+        item.style.setProperty('--ev-swatch-color',value); item.querySelector('b').textContent=value.toUpperCase();
+      });
+    }
+    render();
+    const save=surface.querySelector('.ev-save');
+    save.addEventListener('click',()=>{
+      const selected=save.getAttribute('aria-pressed')!=='true'; save.setAttribute('aria-pressed',String(selected));
+      save.textContent=selected?'Saved':'Save view';
+      surface.querySelector('.ev-save-status').textContent=selected?'Sample view saved':'4 sample lines';
+    });
+    if(globalThis.Tweak) {
+      const tweak=new Tweak({container:surface,onChange:render});
+      tweak.addColorPicker(state,'background',{label:'Background',reference:'--ev-bg'});
+      tweak.addColorPicker(state,'panel',{label:'Surface',reference:'--ev-panel'});
+      tweak.addColorPicker(state,'accent',{label:'Accent',reference:'--ev-accent'});
+      tweak.addColorPicker(state,'text',{label:'Text',reference:'--ev-text'});
+    }
+  });
+})();
+</script>

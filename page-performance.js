@@ -247,6 +247,7 @@ function createDataRefresh(url, applyData, onUnchanged = () => {}) {
 	let lastPayload;
 	let lastUrl;
 	let lastToken;
+	let lastAttemptToken;
 	const refresh = function refresh() {
 		if (pending) return pending;
 		tableRefreshControllers.get(refresh)?.setRefreshing(true);
@@ -256,23 +257,40 @@ function createDataRefresh(url, applyData, onUnchanged = () => {}) {
 			const timeout = setTimeout(() => controller.abort(), 20000);
 			try {
 				const requestUrl = url();
-				const requestToken = ACCESS_TOKEN;
 				const requestStarted = performance.now();
 				const transportUrl = new URL(requestUrl, window.location?.href || 'http://localhost');
 				transportUrl.searchParams.set('format', 'compact-v1');
-				const response = await fetch(transportUrl.toString(), {
-					headers: { Authorization: `Bearer ${requestToken}` },
-					signal: controller.signal
-				});
-				if (!response.ok) throw new Error(`Request failed (${response.status})`);
-				const { data, contentId } = decodeOddsResponse(await response.json());
+				let response, data, contentId, requestToken;
+				let renewed = false, accepted = false;
+				for (let attempt = 0; attempt < 3; attempt++) {
+					requestToken = typeof getFreshAccessToken === 'function' ? await getFreshAccessToken() : ACCESS_TOKEN;
+					lastAttemptToken = requestToken;
+					response = await fetch(transportUrl.toString(), {
+						headers: { Authorization: `Bearer ${requestToken}` },
+						signal: controller.signal
+					});
+					// Retry an explicitly rejected token once. A permission denial (403)
+					// is not a reason to keep refreshing a valid session.
+					if (response.status === 401 && requestToken && !renewed && typeof getFreshAccessToken === 'function') {
+						renewed = true;
+						await getFreshAccessToken({ forceRefresh: true, rejectedToken: requestToken });
+						continue;
+					}
+					if (!response.ok) throw new Error(`Request failed (${response.status})`);
+					({ data, contentId } = decodeOddsResponse(await response.json()));
+					await tableReady;
+					// A slow anonymous/old-account response must not replace member data
+					// after the session changes while the request or table was loading.
+					if (requestToken === ACCESS_TOKEN) { accepted = true; break; }
+					if (attempt === 2) throw new Error('Session changed while loading data. Please retry.');
+				}
+				if (!accepted) throw new Error('Session changed while loading data. Please retry.');
 				const receivedAt = performance.now();
 				if (!data || (!Array.isArray(data) && !Array.isArray(data.data))) throw new Error('Invalid data response');
 				// Capture server values before filtering adds computed fields to RES.
 				// Compare all content, including games/times/weather, except freshness metadata.
 				const { updated, ...content } = data;
 				const payload = contentId ? `compact:${contentId}` : JSON.stringify(Array.isArray(data) ? data : content);
-				await tableReady;
 				if (payload === lastPayload && requestUrl === lastUrl && requestToken === lastToken) {
 					await onUnchanged(data);
 				} else {
@@ -296,7 +314,8 @@ function createDataRefresh(url, applyData, onUnchanged = () => {}) {
 				showDataStatus('');
 				refresh.lastRefreshSucceeded = true;
 			} catch (error) {
-				showDataStatus('Unable to update data. Any previously loaded results are still shown.', refresh);
+				showDataStatus(error.code === 'AUTH_REFRESH_FAILED' ? error.message
+					: 'Unable to update data. Any previously loaded results are still shown.', refresh);
 				console.error(error);
 			} finally {
 				clearTimeout(timeout);
@@ -311,6 +330,7 @@ function createDataRefresh(url, applyData, onUnchanged = () => {}) {
 		const request = () => allowed() ? refresh() : Promise.resolve();
 		return pending ? pending.then(request) : request();
 	};
+	refresh.forSessionChange = allowed => refresh.requestLatest(() => allowed() && lastAttemptToken !== ACCESS_TOKEN);
 	registerOddsLiveRefresh(refresh, null);
 	return refresh;
 }
@@ -380,6 +400,11 @@ function registerOddsLiveRefresh(refresh, dataset) {
 			stopped = false; connect();
 			if (!tableRefreshControllers.has(refresh)) request(true);
 		}
+	});
+	window.addEventListener('ev-auth-changed', () => {
+		// Session changes also reconcile a manually paused table. This does not
+		// turn auto-refresh back on or reset any table/filter state.
+		refresh.forSessionChange(() => visible() && !stopped);
 	});
 	oddsLiveWatchers.set(refresh, {
 		setDataset(next) {

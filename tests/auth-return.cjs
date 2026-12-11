@@ -12,7 +12,7 @@ function setup({url = 'https://www.evsharps.com/nba?prop=pts&devig=pn&book=fd,dk
   const location = new URL(url), calls = {oauth: [], redirects: [], profile: 0, init: 0};
   location.replace = value => calls.redirects.push(value);
   const context = vm.createContext({
-    URL, URLSearchParams, Date, IS_PACKAGED_APP: false,
+    URL, URLSearchParams, Date, setTimeout, clearTimeout, Event, IS_PACKAGED_APP: false,
     HTML: location.hostname === 'localhost' ? '.html' : '',
     PAGE: location.pathname.includes('profile') ? 'profile' : 'nba',
     ACCESS_TOKEN: '', window: {location}, location,

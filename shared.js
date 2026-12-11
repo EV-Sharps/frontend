@@ -1852,7 +1852,7 @@ const percentFormatter = function(cell, params, rendered) {
 }
 
 const percentFormatterLYR = function(cell, params, rendered) {
-	if (!cell.getValue()) {
+	if (cell.getValue() == null || cell.getValue() === "") {
 		return "";
 	}
 	if (cell.getRow().getData().blurred) {
@@ -3571,11 +3571,12 @@ function renderGameLogChart(logs, data, height = 34, { neutral = false, label: c
 	const plotTop = 11, plotBottom = height - 1;
 	const y = value => plotTop + (high - value) / (high - low) * (plotBottom - plotTop);
 	const baseline = y(0);
-	const line = Number(data.playerHandicap ?? data.handicap ?? data.daily?.line ?? 0);
+	const line = Number(data.historyLine ?? data.playerHandicap ?? data.handicap ?? data.daily?.line ?? 0);
+	const under = data.historyUnder ?? data.under;
 	const hasLine = !neutral && Number.isFinite(line);
 	const step = width / values.length;
 	const barWidth = Math.min(18, step - 3);
-	const description = `Showing last ${values.length} ${neutral ? "recorded entries" : "games"}, oldest to newest. Recent ${chartLabel.toLowerCase()}: ${recent.map(label).join(", ")}.${hasLine ? ` ${data.under ? "Under" : "Over"} ${line}; gold indicates a push.` : ""}`;
+	const description = `Showing last ${values.length} ${neutral ? "recorded entries" : "games"}, oldest to newest. Recent ${(data.historyLabel || chartLabel).toLowerCase()}: ${recent.map(label).join(", ")}.${hasLine ? ` ${under ? "Under" : "Over"} ${line}; gold indicates a push.` : ""}`;
 	const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
 	svg.setAttribute("class", `game-log-chart${data.blurred ? " blurred" : ""}`);
 	svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
@@ -3597,7 +3598,7 @@ function renderGameLogChart(logs, data, height = 34, { neutral = false, label: c
 		const barHeight = Math.max(2, Math.abs(baseline - y(value ?? 0)));
 		const barY = Math.min(top, plotBottom - barHeight);
 		const outcome = value === null ? "missing" : neutral ? "neutral" : !hasLine ? "missing" : value === line ? "push"
-			: (data.under ? value < line : value > line) ? "hit" : "miss";
+			: (under ? value < line : value > line) ? "hit" : "miss";
 		const latest = index === values.length - 1;
 		const entryLabel = neutral ? (latest ? "Most recent entry" : `${values.length - 1 - index} entries ago`)
 			: (latest ? "Most recent game" : `${values.length - 1 - index} games ago`);
@@ -4290,6 +4291,9 @@ function showHideUserTable(loaded) {
 
 		if (["mlb", "nfl"].includes(PAGE) && !CURR_USER.metadata[`${PAGE}-hit-rates-version`]) {
 			getPropHitRateColumnItems().forEach(item => allowed.add(item.key));
+		}
+		if (PAGE === "ncaab" && !CURR_USER.metadata['ncaab-history-version']) {
+			['logs', 'hitRate', 'hitRates_L5', 'hitRates_L10', 'hitRates_L20'].forEach(key => allowed.add(key));
 		}
 		if (["nhl", "atgs", "atgs2", "fgs"].includes(PAGE) && !CURR_USER.metadata[`${PAGE}-bvt-hit-rate-version`]) {
 			allowed.add("hitRates_bvt");

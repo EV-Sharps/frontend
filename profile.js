@@ -25,7 +25,7 @@ function showProfileState(state) {
 }
 
 function preferenceValues() {
-	return JSON.stringify(['state-select', 'odds-format-select', 'profile-table-scale', 'mobile-dropdown-alignment-select', 'unit-size-input', 'profile-kelly-fraction', 'profile-kelly-custom'].map(id => document.getElementById(id).value));
+	return JSON.stringify(['state-select', 'odds-format-select', 'profile-palette', 'profile-table-scale', 'mobile-dropdown-alignment-select', 'unit-size-input', 'profile-kelly-fraction', 'profile-kelly-custom'].map(id => document.getElementById(id).value));
 }
 
 function updatePreferenceState() {
@@ -39,6 +39,8 @@ function updatePreferenceState() {
 
 function loadProfilePreferences() {
 	const metadata = CURR_USER?.metadata || {};
+	document.getElementById('profile-palette').value = EVPalette.normalize(metadata.palette);
+	EVPalette.reset(CURR_USER);
 	document.getElementById('state-select').value = (metadata.state || '').toUpperCase();
 	document.getElementById('unit-size-input').value = metadata.unit_size || 100;
 	document.getElementById('odds-format-select').value = metadata.odds_format === 'decimal' ? 'decimal' : 'american';
@@ -113,6 +115,9 @@ profileForm.addEventListener('input', () => {
 profileForm.addEventListener('change', () => {
 	if (!savingPreferences) profileStatus(profileSaveStatus, updatePreferenceState() ? 'You have unsaved changes.' : 'Your preferences are up to date.');
 });
+document.getElementById('profile-palette').addEventListener('change', event => {
+	if (!savingPreferences) EVPalette.preview(event.target.value);
+});
 profileReset.addEventListener('click', () => {
 	loadProfilePreferences();
 	profileStatus(profileSaveStatus, 'Changes reset. Your saved preferences are restored.');
@@ -127,11 +132,14 @@ profileForm.addEventListener('submit', async event => {
 		const fraction = readKellyFractionFields(document.getElementById('profile-kelly-fraction'), document.getElementById('profile-kelly-custom'));
 		const tableScale = document.getElementById('profile-table-scale').value;
 		if (!validOddsTableScale(tableScale)) throw new Error('Choose a valid default table scale.');
+		const palette = document.getElementById('profile-palette').value;
+		if (!EVPalette.valid(palette)) throw new Error('Choose a valid site palette.');
 		const metadata = {
 			...CURR_USER.metadata,
 			state: document.getElementById('state-select').value,
 			odds_format: document.getElementById('odds-format-select').value,
 			table_scale: Number(tableScale),
+			palette,
 			mobile_dropdown_alignment: document.getElementById('mobile-dropdown-alignment-select').value === 'left' ? 'left' : 'right',
 			unit_size: unitSize, kelly_fraction: fraction
 		};
@@ -145,6 +153,7 @@ profileForm.addEventListener('submit', async event => {
 		if (error) throw new Error('Could not save your preferences. Please try again.');
 		CURR_USER.metadata = metadata;
 		cacheProfile(CURR_USER);
+		EVPalette.reset(CURR_USER);
 		savedPreferenceValues = preferenceValues();
 		profileStatus(profileSaveStatus, 'All preferences saved.', 'success');
 	} catch (error) {

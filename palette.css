@@ -1,0 +1,169 @@
+/* Opt-in night palettes. Default has no overrides and uses the existing styles. */
+html[data-palette="black-gold"] {
+    --palette-bg: #0d0e0e; --palette-panel: #1d201d; --palette-row: #151815;
+    --palette-border: #3d4338; --palette-accent: #ddbd69;
+    --palette-text: #f4f2e8; --palette-muted: #babcae;
+}
+html[data-palette="graphite-ice"] {
+    --palette-bg: #151719; --palette-panel: #202428; --palette-row: #1b1e21;
+    --palette-border: #3b4146; --palette-accent: #9fcee2;
+    --palette-text: #edf1f3; --palette-muted: #abb6bc;
+}
+html[data-palette="slate-sky"] {
+    --palette-bg: #131b24; --palette-panel: #1f2d3d; --palette-row: #192432;
+    --palette-border: #40546b; --palette-accent: #90c1e5;
+    --palette-text: #eef3f9; --palette-muted: #afc0d3;
+}
+html.palette-custom, html.palette-custom body {
+    --bg: var(--palette-bg); --panel: var(--palette-panel); --border: var(--palette-border);
+    --text: var(--palette-text); --muted: var(--palette-muted); --accent: var(--palette-accent);
+    --line: var(--palette-border); --blue: var(--palette-accent);
+    --profile-bg: var(--palette-bg); --profile-panel: var(--palette-panel);
+    --profile-line: var(--palette-border); --profile-muted: var(--palette-muted); --profile-blue: var(--palette-accent);
+    --palette-selected: color-mix(in srgb, var(--palette-accent) 18%, var(--palette-panel));
+    color-scheme: dark;
+    background: var(--palette-bg) !important;
+    color: var(--palette-text);
+    accent-color: var(--palette-accent);
+    scrollbar-color: var(--palette-border) var(--palette-bg);
+}
+html.palette-custom body::before { display: none; }
+
+/* Shared navigation, table controls, menus and dialogs. */
+html.palette-custom body :is(
+    #header, #mobile-header, footer, #dev-picker-row, #sidebar, .panel,
+    .movement-header, .devig-header, .assistant-header, .profile-panel, .profile-identity,
+    #record-info, #kelly-settings, #devig-modal.devig-window, #overlay.customize-window,
+    #col-reorder-modal, .chkdd-menu, #page-picker-panel, #filterbuilder-options, .liq-tip,
+    #player-lines-dialog, .cx-header, .cx-toolbar, .cx-footer, .fb-window-header, .fb-window-footer,
+    .pp-heading, .pp-tabs, .pp-footer
+) {
+    background: var(--palette-panel) !important;
+    border-color: var(--palette-border) !important;
+    color: var(--palette-text);
+}
+html.palette-custom body :is(input, select, textarea):where(:not([type="checkbox"], [type="radio"], [type="range"], [type="color"])) {
+    background: var(--palette-bg) !important;
+    color: var(--palette-text) !important;
+    border-color: var(--palette-border) !important;
+}
+html.palette-custom body :is(input, textarea)::placeholder { color: var(--palette-muted); opacity: 1; }
+html.palette-custom body button:where(:not(.gsi-material-button, .discord-login, .discord, .dv-delete-btn)) {
+    background: var(--palette-panel) !important;
+    color: var(--palette-text) !important;
+    border-color: var(--palette-border) !important;
+}
+html.palette-custom body :is(button, select, input, textarea, a):focus-visible {
+    outline-color: var(--palette-accent) !important;
+}
+html.palette-custom body button:where(:not(.gsi-material-button, .discord-login, .discord, .dv-delete-btn)):hover:not(:disabled),
+html.palette-custom body :is(.nav-link:hover, .devig-radio-item:hover) {
+    background: var(--palette-selected) !important;
+    border-color: var(--palette-accent) !important;
+}
+html.palette-custom body :is(
+    button.active, button[aria-pressed="true"], .nav-link.active, .devig-radio-item.is-selected,
+    .tf-field.tf-is-active > .tf-input, .tf-input[aria-expanded="true"], .tf-action.tf-is-active,
+    .movement-book.is-focused
+) {
+    background: var(--palette-selected) !important;
+    border-color: var(--palette-accent) !important;
+    color: var(--palette-accent) !important;
+}
+/* These table controls already use ID-specific !important rules. */
+html.palette-custom #header.table-filter-header #center-dropdown :is(
+    .tf-field.tf-is-active > .tf-input, .tf-field[aria-expanded="true"] > .tf-input,
+    .tf-field > .tf-input[aria-expanded="true"], .tf-action.tf-is-active, .tf-action[aria-expanded="true"]
+),
+html.palette-custom #dev-picker-row .dev-chip:is(.active, [aria-pressed="true"]) {
+    --tf-surface: var(--palette-selected);
+    background: var(--palette-selected) !important;
+    border-color: var(--palette-accent) !important;
+    color: var(--palette-accent) !important;
+}
+html.palette-custom #header.table-filter-header #center-dropdown .tf-field.tf-is-active > .select-label {
+    background: var(--palette-selected) !important;
+    color: var(--palette-accent) !important;
+}
+html.palette-custom #header.table-filter-header #center-dropdown #required-button.tf-input {
+    background: var(--tf-surface, var(--palette-panel)) !important;
+}
+html.palette-custom body .dev-metric-switch {
+    background: var(--palette-bg);
+    box-shadow: inset 0 0 0 1px var(--palette-border);
+}
+html.palette-custom body .dev-metric-switch::before {
+    background: var(--palette-selected);
+    box-shadow: inset 0 0 0 1px var(--palette-accent);
+}
+html.palette-custom body .dev-metric-switch label { color: var(--palette-muted); }
+html.palette-custom body .dev-metric-switch label:has(input:checked) { color: var(--palette-text); }
+html.palette-custom body :is(.profile-button.primary, .profile-button.primary:hover:not(:disabled)) {
+    background: var(--palette-accent) !important;
+    border-color: var(--palette-accent) !important;
+    color: var(--palette-bg) !important;
+}
+html.palette-custom body :is(.player-lines-trigger, .kelly-fraction-button, .record-info-button, .pp-star, .help-btn) {
+    background: transparent !important;
+    color: inherit !important;
+}
+html.palette-custom body :is(.select-label, .dv-toolbar .select-label) {
+    background: var(--palette-panel) !important;
+    color: var(--palette-muted) !important;
+}
+html.palette-custom body :is(.nav-link, .profile-brand, .profile-benefits li, #next-renewal) { color: var(--palette-text); }
+html.palette-custom body :is(.profile-brand span, .profile-help-link, .profile-compare-link, .day-note, .assistant-brand span, .assistant-eyebrow) { color: var(--palette-accent); }
+html.palette-custom body :is(
+    .dev-chip-record, .dev-chip-context, .dev-picker-col, .table-refresh-status, .table-refresh-auto,
+    .nav-title, .profile-field-note, .profile-money-input > span, #profile-plan-description, .profile-renewal
+) { color: var(--palette-muted); }
+
+/* Tabulator backgrounds inherit through frozen cells; result/EV cell colors stay intact. */
+html.palette-custom body .tabulator,
+html.palette-custom body .tabulator .tabulator-tableholder .tabulator-table {
+    background: var(--palette-bg) !important;
+    color: var(--palette-text);
+    border-color: var(--palette-border) !important;
+}
+html.palette-custom body .tabulator :is(.tabulator-header, .tabulator-col, .tabulator-footer, .tabulator-group) {
+    background: var(--palette-panel) !important;
+    color: var(--palette-text) !important;
+    border-color: var(--palette-border) !important;
+}
+html.palette-custom body .tabulator .tabulator-row {
+    background: var(--palette-bg) !important;
+    color: var(--palette-text);
+    border-color: var(--palette-border) !important;
+}
+html.palette-custom body .tabulator .tabulator-row.tabulator-row-even { background: var(--palette-row) !important; }
+html.palette-custom body .tabulator .tabulator-row:is(:hover, .tabulator-selected) { background: var(--palette-selected) !important; }
+html.palette-custom #table.stacked-odds .tabulator-row:is(:hover, :focus-within, .tabulator-selected) { background: var(--palette-selected) !important; }
+html.palette-custom body .tabulator .tabulator-cell { border-color: var(--palette-border) !important; }
+html.palette-custom body .tabulator .tabulator-cell.tabulator-frozen { background-color: inherit !important; }
+html.palette-custom body :is(table, th, td) { border-color: var(--palette-border); }
+
+/* Mobile cards and secondary surfaces; hit/miss tints and sportsbook colors are preserved. */
+html.palette-custom body :is(.data-card, .card-expanded, .profile-save-bar, .movement-book, .dv-search-wrap, .devig-radio-item, .cx-column, .fb-section, .pp-card) {
+    background: var(--palette-row) !important;
+    color: var(--palette-text);
+    border-color: var(--palette-border) !important;
+}
+html.palette-custom body :is(.card-header, .card-arrow-container, .card-detail-actions, .metric-pill, .profile-section-icon, #profile-avatar) {
+    background: var(--palette-panel) !important;
+    color: var(--palette-text);
+    border-color: var(--palette-border) !important;
+}
+html.palette-custom body :is(.profile-setting, .profile-renewal, .card-row, .dev-picker-col) { border-color: var(--palette-border) !important; }
+html.palette-custom body .profile-section-icon circle { fill: var(--palette-panel); }
+html.palette-custom body :is(.profile-section-icon, #profile-avatar) { color: var(--palette-accent); }
+html.palette-custom body .profile-pill:not([data-tone="success"]):not([data-tone="warning"]) {
+    background: var(--palette-selected); color: var(--palette-text); border-color: var(--palette-border);
+}
+
+/* Compact live swatches beside the Profile selector. */
+.profile-palette-swatches { display: flex; gap: 5px; padding-top: 2px; }
+.profile-palette-swatches span { width: 24px; height: 16px; border: 1px solid #ffffff40; border-radius: 3px; }
+.profile-palette-swatches span:nth-child(1) { background: var(--palette-bg, #181a1b); }
+.profile-palette-swatches span:nth-child(2) { background: var(--palette-panel, #172432); }
+.profile-palette-swatches span:nth-child(3) { background: var(--palette-accent, #8bc4f5); }
+.profile-palette-swatches span:nth-child(4) { background: var(--palette-text, #edf3f8); }

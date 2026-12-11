@@ -99,6 +99,7 @@ function cacheProfile(data) {
 	try {
 		if (data) localStorage.setItem('cached_profile', JSON.stringify(data));
 	} catch (e) {}
+	window.EVPalette?.syncProfile(data);
 }
 
 let authSessionRead = null;
@@ -116,6 +117,7 @@ function syncPageSession(session) {
 	if (!session || (CURR_USER && CURR_USER.id !== session.user?.id)) {
 		CURR_USER = null;
 		try { localStorage.removeItem('cached_profile'); } catch (_) {}
+		window.EVPalette?.reset(null);
 	}
 	if (!authPageStarted || previousUser !== session?.user?.id) {
 		for (const el of document.querySelectorAll('.loggedIn')) el.style.display = session ? '' : 'none';
@@ -390,6 +392,7 @@ async function saveTableSettings() {
 	if (document.getElementById('custom_openingPrice')) fields[`${PAGE}-opening-column-version`] = 1;
 	if (["ncaaf", "ncaab", "main"].includes(PAGE)) fields[`${PAGE}-columns-version`] = 1;
 	if (PAGE === "ncaaf") fields['ncaaf-carries-version'] = 1;
+	if (PAGE === "ncaab") fields['ncaab-history-version'] = 1;
 	if (["mlb", "nfl"].includes(PAGE)) fields[`${PAGE}-hit-rates-version`] = 1;
 	if (document.getElementById('custom_hitRates_bvt')) fields[`${PAGE}-bvt-hit-rate-version`] = 1;
 	if (["nba", "pts", "threes"].includes(PAGE)) fields[`${PAGE}-nba-history-hit-rates-version`] = 1;

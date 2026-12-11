@@ -27,6 +27,8 @@
 	<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=20261208-4">
 	<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261208-4">
 	<link rel="manifest" href="/site.webmanifest?v=20261208-4">
+	<link rel="stylesheet" href="palette.css?v=20261211">
+	<script src="palette.js?v=20261211"></script>
 </head>
 
 <!-- Google tag (gtag.js) -->
@@ -555,6 +557,9 @@
 									<input id="custom_hitRate" type="checkbox">
 									<label for="custom_hitRate">Hit Rate</label>
 								</div>
+								<div><input id="custom_hitRates_L5" type="checkbox"><label for="custom_hitRates_L5">Last 5 Hit Rate</label></div>
+								<div><input id="custom_hitRates_L10" type="checkbox"><label for="custom_hitRates_L10">Last 10 Hit Rate</label></div>
+								<div><input id="custom_hitRates_L20" type="checkbox"><label for="custom_hitRates_L20">Last 20 Hit Rate</label></div>
 								<div>
 									<input id="custom_hitRateLYR" type="checkbox">
 									<label for="custom_hitRateLYR">Hit Rate LYR</label>
@@ -825,7 +830,10 @@
 						visible: MOBILE ? false : true
 					},
 					{title: "Season</br>Hit Rate", field: "hitRate",  sorter: "number", formatter: percentFormatterLYR,  width: MOBILE ? 40 : 60, responsive: 2},
-					//{title: "Career</br>Hit Rate", field: "hitRateCareer",  sorter: "number", formatter: percentFormatterLYR,  width: MOBILE ? 40 : 60, responsive: 2},
+					...[5, 10, 20].map(count => ({title: `L${count}<br>Hit Rate`, field: `hitRates.L${count}`, width: 60,
+						formatter: hitRateFormatter, sorter: hitRateSorter, responsive: 2,
+						headerTooltip: "Games that beat this line on the selected side. Pushes are not hits.",
+						tooltip: (event, cell) => { const rate = cell.getValue(); return cell.getRow().getData().blurred || !rate?.t ? "" : `${rate.w}/${rate.t} games hit; ${rate.pushes || 0} pushes`; }})),
 					{title: "Last Year</br>Hit Rate", field: "hitRateLYR",  sorter: "number", formatter: percentFormatterLYR,  width: MOBILE ? 40 : 60, responsive: 2},
 					{field: "game", visible: false}
 				]

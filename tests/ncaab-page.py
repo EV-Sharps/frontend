@@ -19,14 +19,17 @@ def payload():
     base = dict(sport='ncaab', game='duke @ unc', gameId='duke @ unc',
                 dt='2099-11-02', team='duke', opp='unc', teamId='duke', oppId='unc',
                 book='px', line=200, under=False, handicap=20.5, prop='pts',
-                logs=[15, 22, 28], hitRate=67, hitRateLYR=50, links={},
+                logs=[15, 22, 28], hitRate=67, hitRateLYR='', links={},
+                hitRates={key: {'w': 2, 't': 3, 'p': 67, 'pushes': 0} for key in ('szn', 'L5', 'L10', 'L20')},
                 bookOdds={book: '200/-250' for book in BOOKS},
                 liquidity={book: [300, 25] for book in ['kal', 'nv', 'px', 'poly']})
     guard = dict(base, player='test guard')
     forward = dict(base, player='test forward', under=True,
                    liquidity={book: [25, 300] for book in ['kal', 'nv', 'px', 'poly']})
     away = dict(base, player='', prop='spread', handicap=3.5, logs=[], main=True)
-    home = dict(away, team='unc', opp='duke', under=True, handicap=-3.5)
+    home = dict(away, team='unc', opp='duke', teamId='unc', under=True, handicap=-3.5,
+                logs=[-5, 3.5, 10], historyLine=3.5, historyUnder=False, historyLabel='Point margin',
+                hitRate=33, hitRates={key: {'w': 1, 't': 3, 'p': 33, 'pushes': 1} for key in ('szn', 'L5', 'L10', 'L20')})
     alternate = dict(away, handicap=4.5)
     moneyline = dict(away, prop='ml', handicap=0.5)
     rows = [guard, dict(guard, handicap=21.5), dict(guard, prop='reb', handicap=6.5),
@@ -159,6 +162,55 @@ class NcaabTests(unittest.TestCase):
         self.page.evaluate('showHideUserTable(true)')
         self.assertFalse(self.page.evaluate("TABLE.getColumn('bookOdds.px').isVisible()"))
         self.assertFalse(self.page.evaluate("TABLE.getColumn('opp').isVisible()"))
+
+    def test_history_columns_zero_rates_filter_and_saved_visibility(self):
+        self.open()
+        for field in ('logs', 'hitRate', 'hitRates.L5', 'hitRates.L10', 'hitRates.L20'):
+            self.assertTrue(self.page.evaluate('(field) => TABLE.getColumn(field).isVisible()', field))
+        self.assertEqual(self.page.evaluate("percentFormatterLYR({getValue:()=>0,getRow:()=>({getData:()=>({})})})"), '0%')
+        expect(self.page.locator('.tabulator-row .game-log-chart').first).to_be_visible()
+        HARNESS['open_window'](self.page)
+        expect(self.page.locator('#fb-hitrate-enabled')).to_be_visible()
+        self.page.locator('#fb-hitrate-enabled').check()
+        self.page.locator('#fb-hitrate-rows select').first.select_option('L10')
+        self.page.locator('#fb-hitrate-rows input').first.fill('50')
+        self.page.locator('button[onclick="applyFilterBuilder()"]').click()
+        self.assertTrue(self.page.evaluate("TABLE.getData('active').length > 0 && TABLE.getData('active').every(row => row.hitRates.L10.p >= 50)"))
+        HARNESS['setup_profile'](self.page)
+        self.page.evaluate("ENABLE_AUTH=true; CURR_USER.metadata={ncaab:['player','book']}; showHideUserTable(true)")
+        self.assertTrue(self.page.evaluate("TABLE.getColumn('logs').isVisible() && TABLE.getColumn('hitRates.L10').isVisible()"))
+        self.page.keyboard.press('Escape')
+        self.page.locator('#customize').click()
+        self.page.locator('#cx-column-search').fill('Last 10')
+        self.page.locator('#custom_hitRates_L10').uncheck()
+        self.page.evaluate('saveTableSettings()')
+        self.assertEqual(self.page.evaluate("CURR_USER.metadata['ncaab-history-version']"), 1)
+        self.page.evaluate('showHideUserTable(true)')
+        self.assertFalse(self.page.evaluate("TABLE.getColumn('hitRates.L10').isVisible()"))
+
+    def test_mobile_team_and_player_logs_use_correct_line_and_side(self):
+        self.page.set_viewport_size({'width': 390, 'height': 844})
+        self.open('mobile')
+        self.page.evaluate("""() => {
+            document.querySelectorAll('#card-container .data-card').forEach(card => {
+                const row=card.playerLinesData;
+                card.dataset.fixture = row.player === 'test guard' ? 'player' : row.prop==='spread' && row.under ? 'home' : '';
+            });
+        }""")
+        for name in ('player', 'home'):
+            card = self.page.locator(f'#card-container .data-card[data-fixture="{name}"]').first
+            card.locator('.card-header').click(position={'x': 4, 'y': 4})
+            expect(card.locator('.card-log-chart')).to_be_visible()
+            expect(card.locator('.trend-row')).to_contain_text('L10')
+            expect(card).not_to_contain_text('undefinedth')
+            expect(card.locator('.card-game-logs')).to_have_attribute('aria-label', 'Player game logs' if name == 'player' else 'Team game logs')
+            if name == 'home':
+                expect(card.locator('.card-log-summary')).to_contain_text('Over 3.5')
+                expect(card.locator('.card-log-summary')).to_contain_text('33% (1/3)')
+                expect(card.locator('.card-log-note')).to_contain_text('Point margin')
+                expect(card.locator('.game-log-bar.hit')).to_have_count(1)
+                expect(card.locator('.game-log-bar.push')).to_have_count(1)
+            self.assertTrue(card.locator('.card-game-logs').evaluate('(el) => el.getBoundingClientRect().right <= innerWidth'))
 
 
 if __name__ == '__main__':

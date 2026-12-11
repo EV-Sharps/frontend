@@ -422,7 +422,7 @@ function cardLogValues(raw) {
 
 function cardLogLine(row) {
 	const raw = row.prop === '2+td' ? 1.5 : row.prop === '3+td' ? 2.5
-		: row.playerHandicap ?? row.handicap;
+		: row.historyLine ?? row.playerHandicap ?? row.handicap;
 	return raw == null || String(raw).trim() === '' || !Number.isFinite(Number(raw)) ? null : Number(raw);
 }
 
@@ -462,13 +462,13 @@ function drawCardLogChart(values, line, under) {
 function mountCardGameLogs(card) {
 	card.renderGameLogs = null;
 	const row = card.playerLinesData, expanded = card.querySelector('.card-expanded');
-	if (!expanded || !row?.player || row.blurred || PAGE === 'main' || liveNflMainMarket(row)
+	if (!expanded || !row || (!row.player && PAGE !== 'ncaab') || row.blurred || PAGE === 'main' || liveNflMainMarket(row)
 		|| ['separator', 'fb', '1st pts'].includes(row.prop)) return;
 	const lazy = row.historyKey != null && typeof loadNbaPlayerHistory === 'function'
 		&& (row.sport === 'nba' || ['nba', 'pts', 'threes', 'outliers'].includes(PAGE));
 	const hasField = field => Array.isArray(row[field]) || typeof row[field] === 'string';
 	if (!lazy && !Object.values(cardLogViews).some(([, field]) => hasField(field))) return;
-	const key = JSON.stringify([row.sport || SPORT, row.game, row.playerId || row.player, row.prop]);
+	const key = JSON.stringify([row.sport || SPORT, row.game, row.playerId || row.player || row.teamId, row.prop]);
 	const saved = cardLogPreferences.get(key);
 	const settings = { view: saved?.view || 'logs', range: saved?.range || '20' };
 	const available = view => (lazy && view !== 'logs') || hasField(cardLogViews[view][1]);
@@ -480,7 +480,7 @@ function mountCardGameLogs(card) {
 	};
 	const host = document.createElement('section');
 	host.className = 'card-game-logs';
-	host.setAttribute('aria-label', 'Player game logs');
+	host.setAttribute('aria-label', row.player ? 'Player game logs' : 'Team game logs');
 	host.innerHTML = `<div class="card-log-controls">
 		<label>Game logs <select class="card-log-view" aria-label="Game log split">${Object.entries(cardLogViews).map(([view, [label]]) =>
 			`<option value="${view}"${available(view) ? '' : ' disabled'}>${label}${available(view) ? '' : ' (unavailable)'}</option>`).join('')}</select></label>
@@ -544,7 +544,7 @@ function mountCardGameLogs(card) {
 			empty.textContent = `No ${settings.view === 'logs' ? 'recent' : cardLogViews[settings.view][0].toLowerCase()} game logs available.`;
 			return;
 		}
-		const line = cardLogLine(row), under = row.ouIdx == null ? !!row.under : row.ouIdx == 1;
+		const line = cardLogLine(row), under = row.historyUnder ?? (row.ouIdx == null ? !!row.under : row.ouIdx == 1);
 		const wins = values.filter(value => under ? value < line : value > line).length;
 		const pushes = values.filter(value => value === line).length;
 		const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
@@ -558,7 +558,7 @@ function mountCardGameLogs(card) {
 		summary.innerHTML = (line == null ? '' : stat(`${under ? 'Under' : 'Over'} ${line}`, `${pct}% (${wins}/${values.length})`))
 			+ stat('Average', format(mean)) + stat('Median', format(median))
 			+ (pushes ? stat('Pushes', pushes) : '');
-		const scope = settings.view === 'bvt' ? `vs ${String(row.opp || 'opponent').toUpperCase()}` : cardLogViews[settings.view][0];
+		const scope = settings.view === 'bvt' ? `vs ${String(row.opp || 'opponent').toUpperCase()}` : row.historyLabel || cardLogViews[settings.view][0];
 		note.textContent = `${scope}: ${values.length} of ${logs.length} available games. Oldest to latest.${values.length > 100 ? ` Graph: latest 100; summary: all ${values.length}.` : ''}${line == null ? '' : ' Green: hit. Red: miss. Gold: push.'}`;
 		scroll.append(drawCardLogChart(values, line, under));
 		// The newest games stay in view, including after a previously closed card opens.
@@ -1015,9 +1015,9 @@ function updateExistingCard(card, rowData) {
 				${gamePill}
 				${nhlTeamTotal}
 				${nbaTeamTotal}
-				<div class="metric-pill" style="color:${getTDsOppRankColor(oppRankValue)}; font-weight:600; font-size:0.85rem;">
+				${PAGE === 'ncaab' && !(Number(oppRankValue) > 0) ? '' : `<div class="metric-pill" style="color:${getTDsOppRankColor(oppRankValue)}; font-weight:600; font-size:0.85rem;">
 					${addSuffix(oppRankValue)} <span style="opacity:0.85; font-weight:500;">Opp Rank</span>
-				</div>
+				</div>`}
 				${dvpPill}
 				${stadiumPill}
 				${bppPill}

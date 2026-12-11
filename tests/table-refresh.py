@@ -168,9 +168,21 @@ class TableRefreshTests(unittest.TestCase):
         self.assertLessEqual(bounds['x'] + bounds['width'], footer['x'] + footer['width'] + 1)
         self.assertLessEqual(bounds['y'] + bounds['height'], footer['y'] + footer['height'] + 1)
         self.assertLessEqual(footer['y'] + footer['height'], 901)
-        self.assertLessEqual(disclaimer['x'] + disclaimer['width'], bounds['x'] + 1)
-        self.assertLess(disclaimer['y'], bounds['y'] + bounds['height'])
-        self.assertLess(bounds['y'], disclaimer['y'] + disclaimer['height'])
+        builder = self.page.locator('#parlay-builder-toggle')
+        if builder.count():
+            launch = builder.bounding_box()
+            self.assertLessEqual(bounds['x'] + bounds['width'], launch['x'] + 1)
+            self.assertLessEqual(launch['x'] + launch['width'], width + 1)
+            if width > 600:
+                self.assertLessEqual(bounds['x'] + bounds['width'], disclaimer['x'] + 1)
+                self.assertLessEqual(disclaimer['x'] + disclaimer['width'], launch['x'] + 1)
+            else:
+                self.assertGreaterEqual(disclaimer['y'], bounds['y'] + bounds['height'] - 1)
+            expect(builder).to_be_in_viewport()
+        else:
+            self.assertLessEqual(disclaimer['x'] + disclaimer['width'], bounds['x'] + 1)
+            self.assertLess(disclaimer['y'], bounds['y'] + bounds['height'])
+            self.assertLess(bounds['y'], disclaimer['y'] + disclaimer['height'])
         self.assertTrue(controls.evaluate('el => el.scrollWidth <= el.clientWidth + 1'))
         self.assertTrue(self.page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'))
         self.assertTrue(controls.evaluate("el => !!el.closest('footer')"))

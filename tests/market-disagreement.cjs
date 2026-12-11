@@ -343,3 +343,46 @@ test('the sparse rule uses the sportsbook median and cannot count exchange agree
     delete row.bookOdds.dk;
     assert.equal(context.getExtremeMarketDisagreement(row), null);
 });
+
+
+test('sparse NHL scorer screenshots with near-certain ProphetX asks are hidden', () => {
+    for (const [player, bookOdds] of [
+        ['Nicolas Deslauriers', {bv:'700', px:'-25000', nv:'441/-99900'}],
+        ['Oliver Bonk', {hr:'800', bv:'800', px:'-25000', nv:'506/-9900'}],
+    ]) {
+        const row = longshot({}, {player, sport:'nhl', prop:'atgs', handicap:0.5,
+            book:'bv', line:Number(bookOdds.bv), bookOdds});
+        const before = JSON.stringify(row);
+        const context = load({PAGE:'atgs', SPORT:'nhl'});
+        assert.equal(context.getExtremeMarketDisagreement(row).book, 'px');
+        assert.equal(context.passesFilterBuilder(row), false);
+        context.setConfig({marketDisagreements:{enabled:true}});
+        assert.equal(context.passesFilterBuilder(row), true);
+        assert.equal(JSON.stringify(row), before);
+        context.setConfig({});
+        context.DEVIG_EXCLUDED = ['px'];
+        assert.equal(context.getExtremeMarketDisagreement(row), null);
+        context.DEVIG_EXCLUDED = [];
+        context.DEVIG = 'px'; context.WEIGHT = '0';
+        assert.equal(context.getExtremeMarketDisagreement(row), null);
+        context.WEIGHT = '1';
+        assert.equal(context.getExtremeMarketDisagreement({...row, under:true}), null);
+    }
+});
+
+test('near-certain sparse rule keeps normal favorites and requires a real sportsbook peer', () => {
+    for (const book of ['nv','px','kal','poly']) {
+        const context = load({DEVIG:book,WEIGHT:'1'});
+        for (const [peer, quote, hidden] of [
+            ['700','-1900',true], ['700','-1899',false],
+            ['200','-25000',false], ['300','-25000',true],
+            ['-1000','-25000',false], ['700','600',false],
+        ]) {
+            const row = longshot({}, {bookOdds:{bv:peer,[book]:quote}});
+            assert.equal(!!context.getExtremeMarketDisagreement(row),hidden,`${book}: ${peer} / ${quote}`);
+        }
+        assert.equal(context.getExtremeMarketDisagreement(longshot({}, {bookOdds:{[book]:'-25000'}})),null);
+    }
+    const context=load({DEVIG:'circa',WEIGHT:'1'});
+    assert.equal(context.getExtremeMarketDisagreement(longshot({}, {bookOdds:{bv:'700',circa:'-25000'}})),null);
+});

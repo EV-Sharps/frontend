@@ -6813,7 +6813,65 @@ document.addEventListener("DOMContentLoaded", () => {
 	initTopFilterLayout();
 	initOddsAppViewport();
 	initOddsTableScale();
+	initMobileOddsChrome();
 });
+
+// Mobile website controls; the packaged app owns its own disclosures and footer.
+let mobileOddsChromeSync = null;
+function initMobileOddsChrome() {
+	if (window.EV_APP_CONFIG?.packaged || !document.getElementById('table-container')) return;
+	if (mobileOddsChromeSync) { mobileOddsChromeSync(); return; }
+	const media = window.matchMedia('(max-width: 768px)');
+	const footer = document.querySelector('#app > footer');
+	let history = null, historyOpen = true, footerHidden = false;
+	try { footerHidden = localStorage.getItem('ev-mobile-footer-hidden') === 'true'; } catch (_) {}
+	const resize = () => requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+	let toggle;
+	if (footer) {
+		footer.classList.add('web-mobile-footer');
+		footer.id ||= 'mobile-odds-footer';
+		toggle = document.createElement('button');
+		toggle.type = 'button';
+		toggle.className = 'web-footer-toggle';
+		toggle.setAttribute('aria-controls', footer.id);
+		toggle.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7 5 5 5-5"/></svg>';
+		footer.append(toggle);
+		toggle.addEventListener('click', () => {
+			footerHidden = !footerHidden;
+			try { localStorage.setItem('ev-mobile-footer-hidden', String(footerHidden)); } catch (_) {}
+			sync();
+			resize();
+		});
+	}
+	function sync() {
+		const row = document.getElementById('dev-picker-row');
+		if (media.matches && row && !history) {
+			history = document.createElement('details');
+			history.className = 'web-mobile-history';
+			history.open = historyOpen;
+			const summary = document.createElement('summary');
+			summary.textContent = 'Historical Results';
+			row.before(history);
+			history.append(summary, row);
+			const disclosure = history;
+			disclosure.addEventListener('toggle', () => { historyOpen = disclosure.open; resize(); });
+		} else if (!media.matches && history) {
+			history.before(...[...history.children].filter(child => child.tagName !== 'SUMMARY'));
+			history.remove();
+			history = null;
+		}
+		const hidden = media.matches && footerHidden;
+		footer?.classList.toggle('web-footer-collapsed', hidden);
+		if (toggle) {
+			toggle.setAttribute('aria-expanded', String(!hidden));
+			toggle.setAttribute('aria-label', hidden ? 'Show footer' : 'Hide footer');
+			toggle.title = hidden ? 'Show footer' : 'Hide footer';
+		}
+	}
+	mobileOddsChromeSync = sync;
+	media.addEventListener('change', () => { sync(); resize(); });
+	sync();
+}
 
 // Devig keys are "+"-joined book lists (e.g. "circa+pn+kal"); the same set of
 // books can come back in a different order (e.g. "pn+circa+kal"), so compare
@@ -6902,6 +6960,7 @@ async function initDevPicker(data) {
 		section.appendChild(picker);
 		appendPresetModeNote(section, 'dev-preset');
 	}
+	initMobileOddsChrome();
 	document.getElementById('dev-window-select').value = DEV_WINDOW;
 	syncPresetModeControls();
 	if (DEV_PRICE_SOURCE === 'opening' && getPresetRecordSource().status === 'idle') ensureOpeningPresets();
@@ -7118,8 +7177,12 @@ function getExtremeMarketDisagreement(row) {
 		// Sparse alternate lines often have just one sportsbook plus exchange asks.
 		// Require a much larger disagreement there, and never use another exchange
 		// as confirmation. A quote can be real without being a useful fair-price signal.
+		// Near-certain exchange asks can contaminate ordinary scorer markets too:
+		// -25000 against +700 is only ~8x, so the sparse longshot rule misses it.
+		const nearCertainPrediction = probability >= 0.95 && probability > 3 * medianProbability;
 		const sparsePrediction = MARKET_PREDICTION_BOOKS.has(book)
-			&& probability >= 10 * medianProbability && probability - medianProbability >= 0.20;
+			&& (probability >= 10 * medianProbability || nearCertainPrediction)
+			&& probability - medianProbability >= 0.20;
 		const consensusDisagreement = others.length >= 3
 			&& probability > 3 * medianProbability && probability - medianProbability >= 0.15;
 		if (sparsePrediction || consensusDisagreement) {
@@ -7416,7 +7479,7 @@ function initFilterBuilderWindow() {
 		<p id="fb-market-disagreements-help" class="fb-stat-hint">Rows with prices far from other sportsbooks are hidden by default.</p>
 		<details id="fb-market-disagreements-details" class="fb-help-details">
 			<summary>How it works</summary>
-			<p class="fb-stat-hint">A row is hidden when a contributing devig price implies over 3&times; the median probability and at least 15 percentage points more than 3+ other sportsbooks. Prediction-market prices also trigger this at 10&times; or more and a 20-point gap versus 1+ sportsbooks. Comparisons use the same line and side; exchanges are excluded from the sportsbook median.</p>
+			<p class="fb-stat-hint">A row is hidden when a contributing devig price implies over 3&times; the median probability and at least 15 percentage points more than 3+ other sportsbooks. Prediction-market prices also trigger this at 10&times; or more and a 20-point gap versus 1+ sportsbooks. A prediction-market quote implying at least 95% also triggers it above 3&times; the sportsbook median with a 20-point gap. Comparisons use the same line and side; exchanges are excluded from the sportsbook median.</p>
 		</details>
 		<p id="fb-market-disagreements-status" class="fb-stat-hint" role="status"></p>`;
 	if (liquidity) {

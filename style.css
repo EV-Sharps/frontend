@@ -2624,6 +2624,24 @@ body.stream-mode #username {
 .tabulator .tabulator-tableholder .tabulator-table {
 	background-color: #181a1b;
 }
+/* Keep the table's horizontal scrollbar visible against every palette.
+   Explicit WebKit dimensions reserve a draggable track instead of an overlay. */
+.tabulator .tabulator-tableholder {
+	scrollbar-width: auto;
+	scrollbar-color: var(--palette-muted, #9aa3b2) var(--palette-bg, #181a1b);
+}
+@supports selector(::-webkit-scrollbar) {
+	.tabulator .tabulator-tableholder { scrollbar-color: auto; }
+	.tabulator .tabulator-tableholder::-webkit-scrollbar { width: 14px; height: 14px; }
+	.tabulator .tabulator-tableholder::-webkit-scrollbar-track,
+	.tabulator .tabulator-tableholder::-webkit-scrollbar-corner { background: var(--palette-bg, #181a1b); }
+	.tabulator .tabulator-tableholder::-webkit-scrollbar-thumb {
+		min-width: 36px; min-height: 36px; border: 3px solid var(--palette-bg, #181a1b);
+		border-radius: 8px; background: var(--palette-muted, #9aa3b2);
+	}
+	.tabulator .tabulator-tableholder::-webkit-scrollbar-thumb:hover,
+	.tabulator .tabulator-tableholder::-webkit-scrollbar-thumb:active { background: var(--palette-accent, #77c3ff); }
+}
 .tabulator-row {
 	background-color: #181a1b !important;
 }
@@ -5183,4 +5201,24 @@ button.watchlist-star:focus-visible { outline: 2px solid var(--accent); outline-
 		margin: 0;
 		font-size: 0.8rem;
 	}
+}
+
+/* Collapsible mobile-web chrome; native builds use their own controls. */
+.web-footer-toggle { display: none; }
+@media (max-width: 768px) {
+  .web-mobile-history { margin: 6px 10px 8px; min-width: 0; border: 1px solid var(--palette-border, #2c4354); border-radius: 12px; background: var(--palette-panel, #0f202c); color: var(--palette-text, #d9e9f3); overflow: hidden; }
+  .web-mobile-history > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; box-sizing: border-box; padding: 10px 12px; list-style: none; cursor: pointer; font: 650 13px/1.4 system-ui, sans-serif; }
+  .web-mobile-history > summary::-webkit-details-marker { display: none; }
+  .web-mobile-history > summary::after { content: ''; width: 8px; height: 8px; flex: 0 0 auto; margin-right: 3px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); }
+  .web-mobile-history[open] > summary::after { transform: rotate(225deg); }
+  .web-mobile-history #dev-picker-row { margin: 0; border: 0; border-top: 1px solid var(--palette-border, #2c4354); }
+  #app > footer.web-mobile-footer { position: relative; min-height: 44px; box-sizing: border-box; padding-right: 52px; }
+  .web-mobile-footer > .web-footer-toggle { position: absolute; display: flex; align-items: center; justify-content: center; right: 4px; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; min-width: 44px; padding: 10px; margin: 0; z-index: 5; border: 1px solid var(--palette-border, #365064); border-radius: 8px; background: var(--palette-panel, #142936); color: var(--palette-text, #c6deed); cursor: pointer; }
+  .web-footer-toggle svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; }
+  #app > footer.web-footer-collapsed { display: block; height: 0; min-height: 0; padding: 0; margin: 0; border: 0; overflow: visible; }
+  #app > footer.web-footer-collapsed > :not(.web-footer-toggle) { display: none !important; }
+  #app:has(> footer.web-footer-collapsed) #card-container { padding-bottom: 48px; }
+  .web-footer-collapsed > .web-footer-toggle { top: auto; bottom: 0; transform: none; border-radius: 8px 8px 0 0; }
+  .web-footer-collapsed .web-footer-toggle svg { transform: rotate(180deg); }
+  .web-mobile-history > summary:focus-visible, .web-footer-toggle:focus-visible { outline: 2px solid var(--palette-accent, #73ddb5); outline-offset: -3px; }
 }

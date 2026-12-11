@@ -14,6 +14,36 @@ html[data-palette="slate-sky"] {
     --palette-border: #40546b; --palette-accent: #90c1e5;
     --palette-text: #eef3f9; --palette-muted: #afc0d3;
 }
+html[data-palette="obsidian-silver"] {
+    --palette-bg: #0e1012; --palette-panel: #1a1d21; --palette-row: #14171a;
+    --palette-border: #383e46; --palette-accent: #c4cad4;
+    --palette-text: #f0f2f5; --palette-muted: #a8b0bc;
+}
+html[data-palette="carbon-amber"] {
+    --palette-bg: #121110; --palette-panel: #24201a; --palette-row: #1b1814;
+    --palette-border: #4a4031; --palette-accent: #efb45b;
+    --palette-text: #f6f0e5; --palette-muted: #c3b7a5;
+}
+html[data-palette="basalt-sage"] {
+    --palette-bg: #151918; --palette-panel: #252c28; --palette-row: #1c221f;
+    --palette-border: #424e46; --palette-accent: #a6bea0;
+    --palette-text: #eef2e9; --palette-muted: #b1bdb0;
+}
+html[data-palette="merlot"] {
+    --palette-bg: #190f14; --palette-panel: #2d1c25; --palette-row: #23151d;
+    --palette-border: #523441; --palette-accent: #d998ac;
+    --palette-text: #f6edf1; --palette-muted: #c5aeb8;
+}
+html[data-palette="espresso"] {
+    --palette-bg: #18120f; --palette-panel: #2c211b; --palette-row: #221914;
+    --palette-border: #514034; --palette-accent: #cea77f;
+    --palette-text: #f4ebe0; --palette-muted: #c2ad99;
+}
+html[data-palette="forest-ivory"] {
+    --palette-bg: #0f1713; --palette-panel: #1b2b23; --palette-row: #15211b;
+    --palette-border: #354c3d; --palette-accent: #e1d6b8;
+    --palette-text: #f5f1e4; --palette-muted: #b3bfb0;
+}
 html.palette-custom, html.palette-custom body {
     --bg: var(--palette-bg); --panel: var(--palette-panel); --border: var(--palette-border);
     --text: var(--palette-text); --muted: var(--palette-muted); --accent: var(--palette-accent);
@@ -33,10 +63,10 @@ html.palette-custom body::before { display: none; }
 html.palette-custom body :is(
     #header, #mobile-header, footer, #dev-picker-row, #sidebar, .panel,
     .movement-header, .devig-header, .assistant-header, .profile-panel, .profile-identity,
-    #record-info, #kelly-settings, #devig-modal.devig-window, #overlay.customize-window,
+    #record-info, #kelly-settings, #overlay.customize-window,
     #col-reorder-modal, .chkdd-menu, #page-picker-panel, #filterbuilder-options, .liq-tip,
     #player-lines-dialog, .cx-header, .cx-toolbar, .cx-footer, .fb-window-header, .fb-window-footer,
-    .pp-heading, .pp-tabs, .pp-footer
+    .pp-heading, #page-picker-tabs, .pp-footer
 ) {
     background: var(--palette-panel) !important;
     border-color: var(--palette-border) !important;
@@ -118,6 +148,142 @@ html.palette-custom body :is(
     .nav-title, .profile-field-note, .profile-money-input > span, #profile-plan-description, .profile-renewal
 ) { color: var(--palette-muted); }
 
+/* Page picker cards are divs; its detached drag layer uses the same palette. */
+html.palette-custom body :is(#page-picker-panel, #page-picker-drag-layer) .pp-page-btn {
+    background: var(--palette-row);
+    border-color: var(--palette-border);
+    color: var(--palette-text);
+}
+html.palette-custom body :is(#page-picker-panel, #page-picker-drag-layer) .pp-page-btn:is(:hover, .current-page, .pp-drag-ghost) {
+    background: var(--palette-selected);
+    border-color: var(--palette-accent);
+}
+html.palette-custom body :is(#page-picker-panel, #page-picker-drag-layer) .pp-page-btn.current-page {
+    color: var(--palette-accent);
+}
+html.palette-custom body #page-picker-panel :is(.pp-heading strong, .pp-results-header strong, .pp-empty strong) {
+    color: var(--palette-text);
+}
+html.palette-custom body :is(#page-picker-panel, #page-picker-drag-layer) :is(
+    .pp-context, .pp-tier-note, #page-picker-count, .pp-group h3,
+    .pp-page-sport, .pp-drag-grip, .pp-fav-hint, .pp-empty, .pp-footer
+) { color: var(--palette-muted); }
+html.palette-custom body :is(#page-picker-panel, #page-picker-drag-layer) .pp-current-dot {
+    background: var(--palette-accent);
+}
+html.palette-custom body :is(#page-picker-panel, #page-picker-drag-layer) .pp-star {
+    color: var(--palette-muted) !important;
+}
+html.palette-custom body :is(#page-picker-panel, #page-picker-drag-layer) .pp-star:is(.starred, :hover) {
+    color: var(--palette-accent) !important;
+}
+html.palette-custom body #page-picker-panel .pp-search-wrap {
+    background: var(--palette-bg);
+    border-color: var(--palette-border);
+    color: var(--palette-muted);
+}
+html.palette-custom body #page-picker-panel .pp-search-wrap:focus-within {
+    border-color: var(--palette-accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--palette-accent) 15%, transparent);
+}
+html.palette-custom body #page-picker-panel #page-picker-search::placeholder { color: var(--palette-muted); }
+html.palette-custom body #page-picker-grid { scrollbar-color: var(--palette-border) transparent; }
+html.palette-custom body #page-picker-panel.pp-reordering .pp-page-btn[data-favorite] { border-color: var(--palette-accent); }
+html.palette-custom body #page-picker-drag-layer .pp-drag-ghost {
+    box-shadow: 0 12px 30px #0009, 0 0 0 1px color-mix(in srgb, var(--palette-accent) 20%, transparent);
+}
+html.palette-custom body #page-picker-btn[aria-expanded="true"] {
+    background: var(--palette-selected) !important;
+    border-color: var(--palette-accent) !important;
+    color: var(--palette-accent) !important;
+}
+html.palette-custom body #page-picker-btn svg:last-child { color: inherit; }
+
+/* Devig picker: theme the inner panel separately from its translucent backdrop. */
+html.palette-custom body #devig-modal.devig-window {
+    background: color-mix(in srgb, var(--palette-bg) 72%, transparent);
+}
+html.palette-custom body #devig-modal.devig-window .devig-panel {
+    background: var(--palette-panel);
+    border-color: var(--palette-border);
+    color: var(--palette-text);
+}
+html.palette-custom body #devig-modal.devig-window :is(#devig-window-title, .devig-radio-item) { color: var(--palette-text); }
+html.palette-custom body #devig-modal.devig-window :is(
+    .dv-subtitle, .dv-current > span, .devig-group-header, .dv-market-copy, .dv-book-weights,
+    .dv-search-wrap, .dv-empty, .dv-window-size, #devig-window-size-status:not([data-tone])
+) { color: var(--palette-muted); }
+html.palette-custom body #devig-modal.devig-window .dv-current strong { color: var(--palette-accent); }
+html.palette-custom body #devig-modal.devig-window :is(.dv-tabs, .dv-footer) { border-color: var(--palette-border); }
+html.palette-custom body #devig-modal.devig-window #devig-options-container { scrollbar-color: var(--palette-border) transparent; }
+html.palette-custom body #devig-modal.devig-window .dv-option-main input[type="radio"] { accent-color: var(--palette-accent); }
+html.palette-custom body #devig-modal.devig-window .devig-radio-item:is(:hover, .is-selected) {
+    background: var(--palette-selected) !important;
+    border-color: var(--palette-accent) !important;
+}
+html.palette-custom body #devig-modal.devig-window .devig-radio-item.is-selected { color: var(--palette-accent) !important; }
+html.palette-custom body #devig-modal.devig-window .dv-search-wrap { background: var(--palette-bg) !important; }
+html.palette-custom body #devig-modal.devig-window .dv-search-wrap:focus-within {
+    border-color: var(--palette-accent) !important;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--palette-accent) 15%, transparent);
+}
+html.palette-custom body #devig-modal.devig-window #devig-search::placeholder { color: var(--palette-muted); }
+
+/* PM previews and full order books. Outcome and exchange colors identify data. */
+html.palette-custom body :is(#orderbook-preview, #novig-depth-dialog, #main-depth-dialog, #nba-prop-depth-dialog) {
+    background: var(--palette-panel);
+    border-color: var(--palette-border);
+    color: var(--palette-text);
+}
+html.palette-custom body :is(
+    .nv-depth-summary, .nv-depth-unavailable, .nv-depth-empty, .nv-depth-book,
+    .prediction-depth-book, .main-depth-side, .nba-prop-depth-side
+) {
+    background: var(--palette-row);
+    border-color: var(--palette-border);
+}
+html.palette-custom body :is(
+    .nv-depth-preview-total, .nv-depth-metrics, .nv-depth-table-wrap, .nv-depth-footer,
+    .nv-depth-scale-note, .prediction-depth-levels, .prediction-depth-level, .prediction-depth-total,
+    .prediction-depth-empty, .main-depth-controls, .main-depth-side li, .main-depth-total,
+    .nba-prop-depth-controls, .nba-prop-depth-side li, .nba-prop-depth-total
+) { border-color: var(--palette-border); }
+html.palette-custom body :is(
+    .prediction-depth, #novig-depth-title, .nv-depth-preview-total strong, .nv-depth-best,
+    .nv-depth-totals strong, .nv-depth-top-price strong, .nv-depth-chart-odds,
+    .nv-depth-book-average b, .nv-depth-scale-note strong, .prediction-depth-header h3,
+    .prediction-depth-odds, .prediction-depth-total strong
+) { color: var(--palette-text); }
+html.palette-custom body :is(
+    .nv-depth-preview-header > span, .nv-depth-preview-side h3 small, .nv-depth-preview-total,
+    .nv-depth-preview-empty, .nv-depth-best > span, .nv-depth-metrics span, .nv-depth-metrics small,
+    .nv-depth-explainer, .nv-depth-totals, .nv-depth-table td small, .nv-depth-top-price,
+    .nv-depth-note, .nv-depth-footer, .nv-depth-footer > span, .nv-depth-book-header > span,
+    .nv-depth-book-total, .nv-depth-book-quote > span, .nv-depth-chart-empty, .nv-depth-chart-key,
+    .nv-depth-scale-note, .prediction-depth-header p, .prediction-depth-legend,
+    .prediction-depth-controls label, .prediction-depth-book-header > span, .prediction-depth-coverage,
+    .prediction-depth-head, .prediction-depth-source, .prediction-depth-source small,
+    .prediction-depth-size.is-unknown, .prediction-depth-total, .prediction-depth-note, .prediction-depth-empty,
+    .main-depth-header p, .main-depth-sources, .main-depth-side > p, .main-depth-columns,
+    .main-depth-total span, .main-depth-note, .main-depth-observed, .main-depth-empty,
+    .nba-prop-depth-header p, .nba-prop-depth-sources, .nba-prop-depth-side > p, .nba-prop-depth-columns,
+    .nba-prop-depth-total span, .nba-prop-depth-note, .nba-prop-depth-observed, .nba-prop-depth-empty
+) { color: var(--palette-muted); }
+html.palette-custom body .nv-depth-comparison:not(.nv-depth-comparison-strong) { color: var(--palette-text); }
+html.palette-custom body :is(#orderbook-preview, #novig-depth-dialog) :is(footer, .nv-depth-footer) {
+    background: transparent !important;
+    color: var(--palette-muted);
+}
+html.palette-custom body :is(.main-depth-side h3, .nba-prop-depth-side h3) { color: var(--palette-accent); }
+html.palette-custom body .nv-depth-table th { background: var(--palette-panel); color: var(--palette-muted); }
+html.palette-custom body .nv-depth-table td { border-color: var(--palette-border); }
+html.palette-custom body .nv-depth-chart-fill:not(.nv-depth-capped) {
+    background: linear-gradient(90deg, var(--palette-selected), var(--palette-accent));
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--palette-accent) 20%, transparent);
+}
+html.palette-custom body .prediction-depth-level { background: var(--palette-bg); }
+html.palette-custom body .prediction-depth-level:nth-child(even) { background: var(--palette-row); }
+
 /* Tabulator backgrounds inherit through frozen cells; result/EV cell colors stay intact. */
 html.palette-custom body .tabulator,
 html.palette-custom body .tabulator .tabulator-tableholder .tabulator-table {
@@ -143,7 +309,7 @@ html.palette-custom body .tabulator .tabulator-cell.tabulator-frozen { backgroun
 html.palette-custom body :is(table, th, td) { border-color: var(--palette-border); }
 
 /* Mobile cards and secondary surfaces; hit/miss tints and sportsbook colors are preserved. */
-html.palette-custom body :is(.data-card, .card-expanded, .profile-save-bar, .movement-book, .dv-search-wrap, .devig-radio-item, .cx-column, .fb-section, .pp-card) {
+html.palette-custom body :is(.data-card, .card-expanded, .profile-save-bar, .movement-book, .dv-search-wrap, .devig-radio-item, .cx-column, .fb-section) {
     background: var(--palette-row) !important;
     color: var(--palette-text);
     border-color: var(--palette-border) !important;

@@ -1,7 +1,11 @@
 // Runs in <head> so a saved account palette is present before the first paint.
 (() => {
     'use strict';
-    const ids = Object.freeze(['default', 'black-gold', 'graphite-ice', 'slate-sky']);
+    const ids = Object.freeze([
+        'default', 'black-gold', 'graphite-ice', 'slate-sky',
+        'obsidian-silver', 'carbon-amber', 'basalt-sage',
+        'merlot', 'espresso', 'forest-ivory'
+    ]);
     const root = document.documentElement;
     let savedUser = null;
     let savedPalette = 'default';

@@ -17,6 +17,12 @@ PALETTES = {
     'black-gold': ('#0d0e0e', '#1d201d', '#151815', '#ddbd69'),
     'graphite-ice': ('#151719', '#202428', '#1b1e21', '#9fcee2'),
     'slate-sky': ('#131b24', '#1f2d3d', '#192432', '#90c1e5'),
+    'obsidian-silver': ('#0e1012', '#1a1d21', '#14171a', '#c4cad4'),
+    'carbon-amber': ('#121110', '#24201a', '#1b1814', '#efb45b'),
+    'basalt-sage': ('#151918', '#252c28', '#1c221f', '#a6bea0'),
+    'merlot': ('#190f14', '#2d1c25', '#23151d', '#d998ac'),
+    'espresso': ('#18120f', '#2c211b', '#221914', '#cea77f'),
+    'forest-ivory': ('#0f1713', '#1b2b23', '#15211b', '#e1d6b8'),
 }
 
 
@@ -77,7 +83,9 @@ class PaletteTests(unittest.TestCase):
         save, reset = self.page.locator('#profile-save'), self.page.locator('#profile-reset')
         self.assertEqual(select.input_value(), 'graphite-ice')
         self.assertEqual(select.locator('option').all_text_contents(),
-                         ['Default (current)', 'Black & Gold', 'Graphite & Ice', 'Slate & Sky'])
+                         ['Default (current)', 'Black & Gold', 'Graphite & Ice', 'Slate & Sky',
+                          'Obsidian & Silver', 'Carbon & Amber', 'Basalt & Sage',
+                          'Merlot', 'Espresso', 'Forest & Ivory'])
         self.assertTrue(save.is_disabled())
         for name, colors in PALETTES.items():
             select.select_option(name)
@@ -151,21 +159,21 @@ class PaletteTests(unittest.TestCase):
 
     def test_saved_palette_across_pages_tabs_and_account_changes(self):
         self.profile({'palette': 'default'})
-        self.page.locator('#profile-palette').select_option('slate-sky')
+        self.page.locator('#profile-palette').select_option('merlot')
         self.page.locator('#profile-save').click()
         self.page.wait_for_function("document.getElementById('profile-save-status').dataset.tone === 'success'")
         self.table()
-        self.assertEqual(self.palette(), 'slate-sky')
+        self.assertEqual(self.palette(), 'merlot')
         other = self.context.new_page()
         other.route('https://**/*', lambda route: route.fulfill(body=''))
         other.goto(self.origin + '/faq.html')
-        self.assertEqual(other.locator('html').get_attribute('data-palette'), 'slate-sky')
+        self.assertEqual(other.locator('html').get_attribute('data-palette'), 'merlot')
         other.evaluate("localStorage.setItem('cached_profile', JSON.stringify({id:'profile-fixture', metadata:{palette:'black-gold'}}))")
         self.page.wait_for_function("document.documentElement.dataset.palette === 'black-gold'")
-        self.page.evaluate("EVPalette.preview('graphite-ice'); cacheProfile({id:'profile-fixture', metadata:{palette:'slate-sky'}})")
+        self.page.evaluate("EVPalette.preview('graphite-ice'); cacheProfile({id:'profile-fixture', metadata:{palette:'merlot'}})")
         self.assertEqual(self.palette(), 'graphite-ice')  # refresh must not overwrite a draft
-        self.page.evaluate("cacheProfile({id:'another-user', metadata:{palette:'slate-sky'}})")
-        self.assertEqual(self.palette(), 'slate-sky')
+        self.page.evaluate("cacheProfile({id:'another-user', metadata:{palette:'merlot'}})")
+        self.assertEqual(self.palette(), 'merlot')
         self.page.evaluate('syncPageSession(null)')
         self.assertEqual(self.palette(), 'default')
         other.wait_for_function("document.documentElement.dataset.palette === 'default'")

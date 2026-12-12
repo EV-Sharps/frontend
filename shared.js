@@ -1475,6 +1475,21 @@ function watchlistProp(entry) {
 	return (entry.prop || legacyProp || "").toLowerCase().trim();
 }
 
+function watchlistPlayer(data, page = PAGE) {
+	const player = _normPlayer(data.player);
+	if (player || page !== "ncaab") return player;
+	// College game markets have no player; identify the selected team or matchup.
+	const game = _normPlayer(data.game || data.gameId);
+	const teams = game.split(" @ ").map(team => team.trim());
+	if (teams.length !== 2 || teams.some(team => !team)) return "";
+	const prop = data.prop || "";
+	const under = data.under ?? (Number(data.ouIdx) === 1);
+	if (/(?:^|_)(?:ml|spread)$/.test(prop)) return teams[under ? 1 : 0];
+	if (/(?:^|_)away_total$/.test(prop)) return teams[0];
+	if (/(?:^|_)home_total$/.test(prop)) return teams[1];
+	return /(?:^|_)total$/.test(prop) ? game : "";
+}
+
 function watchlistQuoteNumber(value) {
 	if (typeof value !== "number" && typeof value !== "string") return null;
 	if (!/^[+-]?\d+(?:\.\d+)?$/.test(String(value).trim())) return null;
@@ -1574,7 +1589,7 @@ function refreshWatchlistStars() {
 }
 
 function createWatchlistStar(data, { row = null, quotePage = PAGE, applyFees = true } = {}) {
-	const player = _normPlayer(data.player);
+	const player = watchlistPlayer(data);
 	if (!player || data.prop === "separator") return null;
 	const star = document.createElement("button");
 	star.type = "button";

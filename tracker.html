@@ -613,6 +613,7 @@
 			const rows = Array.isArray(raw) ? raw : Object.entries(raw).map(([key, row]) => ({ _key: key, ...row }));
 			return rows.filter(row => row && typeof row === "object").map(row => ({
 				...row,
+				...(source?.page === "ncaab" && !row.player ? { player: watchlistPlayer(row, source.page) } : {}),
 				sport: watchlistSport(row.sport) || source?.sport || "mlb",
 				...(source ? { watchlistPage: source.page } : {}),
 				...(row.under == null && row.ouIdx != null ? { under: Number(row.ouIdx) === 1 } : {})

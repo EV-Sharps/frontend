@@ -75,6 +75,56 @@ class NcaabTests(unittest.TestCase):
         if auto.count():
             auto.uncheck()
 
+    def test_game_market_stars_sync_with_cards_and_tracker(self):
+        data = payload()
+        data['data'].append(dict(data['data'][4], prop='total', handicap=150.5))
+        data['props'].append('total')
+        self.page.route('**/api/ncaab*', lambda route: route.fulfill(json=deepcopy(data)))
+        self.open('compact')
+        stars = self.page.locator('#table .watchlist-star')
+        expect(stars).to_have_count(len(data['data']))
+        expect(stars.first).to_be_disabled()
+        HARNESS['setup_profile'](self.page)
+        self.page.evaluate('refreshWatchlistStars()')
+        choices = [('duke', 'spread'), ('unc', 'spread'), ('duke', 'ml'),
+                   ('duke @ unc', 'total'), ('test guard', 'pts')]
+        for player, prop in choices:
+            star = self.page.locator(
+                f'#table .watchlist-star[data-player="{player}"][data-prop="{prop}"]').first
+            star.click()
+            expect(star).to_have_attribute('aria-pressed', 'true')
+        self.assertEqual(self.page.evaluate('filterWrites.length'), len(choices))
+        self.assertEqual(self.page.evaluate('CURR_USER.metadata.watchlist.length'), len(choices))
+        self.assertTrue(self.page.evaluate("CURR_USER.metadata.watchlist.every(w => w.page === 'ncaab' && w.sport === 'ncaab' && w.quote.game === 'duke @ unc')"))
+        self.assertEqual(self.page.evaluate("CURR_USER.metadata.watchlist.find(w => w.player === 'unc').quote.handicap"), -3.5)
+        expect(self.page.locator('#card-modal-overlay')).not_to_have_class('open')
+
+        self.page.set_viewport_size({'width': 390, 'height': 844})
+        self.page.locator('#header-view-select').select_option('mobile')
+        card_star = self.page.locator('#card-container .watchlist-star[data-player="unc"][data-prop="spread"]')
+        expect(card_star).to_have_attribute('aria-pressed', 'true')
+        card_star.click()
+        expect(card_star).to_have_attribute('aria-pressed', 'false')
+        self.page.locator('#header-view-select').select_option('compact')
+        expect(self.page.locator('#table .watchlist-star[data-player="unc"][data-prop="spread"]')).to_have_attribute('aria-pressed', 'false')
+        self.page.locator('#header-view-select').select_option('mobile')
+        card_star.click()
+        expect(card_star).to_have_attribute('aria-pressed', 'true')
+        profile = self.page.evaluate('CURR_USER')
+
+        self.page.goto(f'http://localhost:{self.server.server_port}/tracker.html')
+        self.page.wait_for_function('WATCHLIST_TABLE !== null && trackerFetchPending === null')
+        HARNESS['setup_profile'](self.page)
+        self.page.evaluate('profile => { CURR_USER = profile; SB.rpc = async () => ({data: []}); }', profile)
+        self.page.evaluate('fetchTrackerData()')
+        self.page.wait_for_function('WATCHLIST_TABLE.getData().length === 5 && WATCHLIST_TABLE.getData().every(row => row.bookOdds)')
+        rows = self.page.evaluate('WATCHLIST_TABLE.getData()')
+        self.assertEqual({(row['player'], row['prop']) for row in rows}, set(choices))
+        self.page.evaluate("removeFromWatchlist('duke', 'ncaab', 'ncaab', 'spread')")
+        self.assertFalse(self.page.evaluate("isWatchlisted('duke', 'ncaab', 'ncaab', 'spread')"))
+        self.assertTrue(self.page.evaluate("isWatchlisted('duke', 'ncaab', 'ncaab', 'ml')"))
+        self.assertTrue(self.page.evaluate("isWatchlisted('unc', 'ncaab', 'ncaab', 'spread')"))
+
     def test_prediction_columns_filters_and_exclusions(self):
         self.open()
         for book in ['b365', 'kal', 'nv', 'px', 'poly']:

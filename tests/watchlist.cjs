@@ -24,6 +24,18 @@ async function run() {
 	vm.runInContext(source.slice(source.indexOf('function _normPlayer'), source.indexOf('const evFormatter')), context);
 	const event = { stopPropagation() {} };
 	const plain = value => JSON.parse(JSON.stringify(value));
+	const collegeGame = { player: '', game: 'Duke @ UNC', prop: 'spread', under: false };
+	assert.equal(context.watchlistPlayer(collegeGame, 'ncaab'), 'duke');
+	assert.equal(context.watchlistPlayer({ ...collegeGame, under: true }, 'ncaab'), 'unc');
+	assert.equal(context.watchlistPlayer({ ...collegeGame, under: undefined, ouIdx: 1 }, 'ncaab'), 'unc');
+	assert.equal(context.watchlistPlayer({ ...collegeGame, prop: '1h_ml', under: true }, 'ncaab'), 'unc');
+	assert.equal(context.watchlistPlayer({ ...collegeGame, prop: 'total' }, 'ncaab'), 'duke @ unc');
+	assert.equal(context.watchlistPlayer({ ...collegeGame, prop: '1h_home_total' }, 'ncaab'), 'unc');
+	assert.equal(context.watchlistPlayer({ ...collegeGame, prop: 'away_total', under: true }, 'ncaab'), 'duke');
+	assert.equal(context.watchlistPlayer({ ...collegeGame, player: ' Test Guard ' }, 'ncaab'), 'test guard');
+	assert.equal(context.watchlistPlayer({ ...collegeGame, prop: 'separator' }, 'ncaab'), '');
+	assert.equal(context.watchlistPlayer({ ...collegeGame, game: '' }, 'ncaab'), '');
+	assert.equal(context.watchlistPlayer(collegeGame, 'main'), '', 'Other pages keep their existing identity rules');
 	const quotedRow = { player: 'quoted player', sport: 'nfl', prop: 'rec_yd', book: 'fd', line: 125,
 		handicap: 49.5, under: false, game: 'buf @ mia', bookOdds: { fd: '+125/-145', dk: '+135/-155' } };
 	assert.deepEqual(plain(context.watchlistQuote(quotedRow)),

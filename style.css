@@ -779,6 +779,21 @@ html.odds-app #app > main { min-height: 0; }
 	height: 100%;
 	overflow: hidden;
 }
+/* Let layout size the body in the same coordinate space as the zoomed header.
+   Tabulator's inline calc mixes scaled header pixels with unscaled CSS pixels,
+   clipping the horizontal scrollbar when the table zoom is below 100%. */
+#table-container:not(.card-view) > #table.tabulator {
+	display: flex !important;
+	flex-direction: column;
+	min-height: 0;
+}
+#table-container > #table.tabulator > :is(.tabulator-header, .tabulator-footer) { flex: 0 0 auto; }
+#table-container > #table.tabulator > .tabulator-tableholder {
+	flex: 1 1 0;
+	min-height: 0 !important;
+	height: auto !important;
+	max-height: none !important;
+}
 .dev-chip-wrap {
 	display: flex;           /* use normal flex (not inline-flex) so gap works reliably */
 	flex-direction: column;

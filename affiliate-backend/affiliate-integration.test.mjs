@@ -10,7 +10,7 @@ import { createCheckoutGuard } from './affiliate-checkout.mjs';
 const requireApi = createRequire(new URL('../../api/package.json', import.meta.url));
 const express = requireApi('express');
 const bodyParser = requireApi('body-parser');
-const apiPath = fileURLToPath(new URL('../../api/api.js', import.meta.url));
+const apiPath = process.env.BILLING_TEST_SOURCE || fileURLToPath(new URL('../../api/api.js', import.meta.url));
 const installer = readFileSync(new URL('./integrate.py', import.meta.url), 'utf8');
 let source = readFileSync(apiPath, 'utf8').replaceAll('\r\n', '\n');
 const installed = source.includes("from './affiliate-api.mjs'");
@@ -44,7 +44,13 @@ async function fixture(t, options = {}) {
   const state = { owner: USER, subs: [], openSessions: [], expiryError: null, referralError: null, webhookError: null, signatureError: false, ...options };
   const stripe = {
     customers: { retrieve: async id => { calls.push(['customer', id]); return { id, metadata: { supabase_id: state.owner } }; } },
-    subscriptions: { list: async params => { calls.push(['subscriptions', params]); return { data: state.subs }; } },
+    subscriptions: { list: async params => {
+      calls.push(['subscriptions', params]);
+      if (state.subscriptionError) throw state.subscriptionError;
+      const start = params.starting_after ? state.subs.findIndex(s => s.id === params.starting_after) + 1 : 0;
+      const end = start + (state.pageSize || 100);
+      return { data: state.subs.slice(start, end), has_more: end < state.subs.length };
+    } },
     billingPortal: { sessions: { create: async params => { calls.push(['billing', params]); return { url: 'https://billing.test/session' }; } } },
     checkout: { sessions: {
       list: async params => { calls.push(['open-sessions', params]); return { data: [...state.openSessions], has_more: false }; },
@@ -141,6 +147,49 @@ test('invalid codes and invalid plans prevent Stripe Checkout creation', async t
   assert.equal(plan.status, 400);
   assert.equal(plan.data.code, 'invalid_plan');
   assert.equal(h.calls.some(call => call[0] === 'checkout'), false);
+});
+
+test('an Analyst subscription scheduled to end sends a Sharp upgrade to the portal', async t => {
+  const h = await fixture(t, { subs: [{ id: 'sub_analyst', status: 'active', cancel_at_period_end: true, canceled_at: 1796838299 }] });
+  const response = await h.request(undefined, { tier: 'sharp' });
+  assert.equal(response.status, 200);
+  assert.equal(response.data.url, 'https://billing.test/session');
+  assert.equal(h.calls.some(call => ['checkout', 'referral'].includes(call[0])), false);
+});
+
+test('cancellation timestamps and paused billing never permit a duplicate checkout', async t => {
+  for (const status of ['active', 'trialing', 'past_due', 'unpaid', 'incomplete', 'paused']) {
+    const h = await fixture(t, { subs: [{ id: 'sub_existing', status, cancel_at_period_end: false, canceled_at: 1796838299 }] });
+    const response = await h.request(undefined, { tier: 'sharp' });
+    assert.equal(response.data.url, 'https://billing.test/session', status);
+    assert.equal(h.calls.some(call => call[0] === 'checkout'), false, status);
+  }
+});
+
+test('fully ended subscriptions still allow resubscribing through Checkout', async t => {
+  const h = await fixture(t, { subs: [
+    { id: 'sub_canceled', status: 'canceled', cancel_at_period_end: true, canceled_at: 1796838299 },
+    { id: 'sub_expired', status: 'incomplete_expired' },
+  ] });
+  const response = await h.request(undefined, { tier: 'sharp' });
+  assert.equal(response.data.url, 'https://checkout.test/session');
+  assert.deepEqual(h.calls.find(call => call[0] === 'checkout')[1].line_items, [{ price: 'price_sharp', quantity: 1 }]);
+});
+
+test('subscription history is paginated before allowing a new purchase', async t => {
+  const h = await fixture(t, { pageSize: 1, subs: [
+    { id: 'sub_ended', status: 'canceled' },
+    { id: 'sub_existing', status: 'active', cancel_at_period_end: true },
+  ] });
+  assert.equal((await h.request(undefined, { tier: 'sharp' })).data.url, 'https://billing.test/session');
+  assert.equal(h.calls.filter(call => call[0] === 'subscriptions')[1][1].starting_after, 'sub_ended');
+  assert.equal(h.calls.some(call => call[0] === 'checkout'), false);
+});
+
+test('subscription lookup failure stops checkout rather than assuming a new customer', async t => {
+  const h = await fixture(t, { subscriptionError: new Error('Stripe unavailable') });
+  assert.equal((await h.request()).status, 500);
+  assert.equal(h.calls.some(call => ['checkout', 'billing', 'referral'].includes(call[0])), false);
 });
 
 test('mismatched Stripe ownership is blocked before expiring or creating sessions', async t => {

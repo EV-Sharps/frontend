@@ -63,8 +63,8 @@ html.palette-custom body::before { display: none; }
 html.palette-custom body :is(
     #header, #mobile-header, footer, #dev-picker-row, #sidebar, .panel,
     .movement-header, .devig-header, .assistant-header, .profile-panel, .profile-identity,
-    #record-info, #kelly-settings, #overlay.customize-window,
-    #col-reorder-modal, .chkdd-menu, #page-picker-panel, #filterbuilder-options, .liq-tip,
+    #record-info, #kelly-settings,
+    .chkdd-menu, #page-picker-panel, #filterbuilder-options, .liq-tip,
     #player-lines-dialog, .cx-header, .cx-toolbar, .cx-footer, .fb-window-header, .fb-window-footer,
     .pp-heading, #page-picker-tabs, .pp-footer
 ) {
@@ -228,6 +228,83 @@ html.palette-custom body #devig-modal.devig-window .dv-search-wrap:focus-within 
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--palette-accent) 15%, transparent);
 }
 html.palette-custom body #devig-modal.devig-window #devig-search::placeholder { color: var(--palette-muted); }
+
+/* Exclude and Game menus can be detached from the header when opened. */
+html.palette-custom body :is(#exclude-options, #game-options) {
+    scrollbar-color: var(--palette-border) transparent;
+}
+html.palette-custom body :is(#exclude-options, #game-options) :is(.exclude-header, .exclude-footer, .chkdd-actions) {
+    background: var(--palette-panel);
+    border-color: var(--palette-border);
+}
+html.palette-custom body :is(#exclude-options, #game-options) :is(.exclude-book-option, .game-option) {
+    background: var(--palette-row);
+    border-color: var(--palette-border);
+    color: var(--palette-text);
+}
+html.palette-custom body :is(#exclude-options, #game-options) :is(.exclude-book-option, .game-option):is(:hover, :has(input:checked)) {
+    background: var(--palette-selected);
+    border-color: var(--palette-accent);
+    color: var(--palette-text);
+}
+html.palette-custom body :is(#exclude-options, #game-options) input[type="checkbox"] { accent-color: var(--palette-accent); }
+html.palette-custom body :is(#exclude-options, #game-options) label:focus-within { outline-color: var(--palette-accent); }
+html.palette-custom body #exclude-options .exclude-list section + section { border-color: var(--palette-border); }
+html.palette-custom body :is(#exclude-options, #game-options) :is(
+    .exclude-header p, .exclude-section-heading h3, .game-option-meta, .game-option-versus
+) { color: var(--palette-muted); }
+html.palette-custom body :is(#exclude-options, #game-options) :is(.exclude-summary, .chkdd-date-sep, .game-option-badge) { color: var(--palette-accent); }
+html.palette-custom body #game-options .game-option-badge { background: var(--palette-selected); }
+
+/* Customize and its Reorder dialog keep a translucent backdrop around the panel. */
+html.palette-custom body :is(#overlay.customize-window, #col-reorder-modal.customize-reorder) {
+    background: color-mix(in srgb, var(--palette-bg) 72%, transparent);
+}
+html.palette-custom body #overlay.customize-window .cx-panel,
+html.palette-custom body #col-reorder-modal.customize-reorder .devig-panel {
+    background: var(--palette-panel);
+    border-color: var(--palette-border);
+    color: var(--palette-text);
+}
+html.palette-custom body #overlay.customize-window #cx-title,
+html.palette-custom body #overlay.customize-window .cx-column-row label,
+html.palette-custom body #col-reorder-modal.customize-reorder .modal-header h3 { color: var(--palette-text); }
+html.palette-custom body #overlay.customize-window :is(
+    .cx-subtitle, .cx-setting, .cx-scale-help:not([data-tone]), .cx-column-group h3,
+    .cx-defaults h3, .cx-defaults > p, .cx-feedback, .cx-feedback .loggedOut, #cx-empty
+) { color: var(--palette-muted); }
+html.palette-custom body #overlay.customize-window .cx-column-row input:disabled + label { color: var(--palette-muted); }
+html.palette-custom body #overlay.customize-window :is(.cx-tabs, .cx-footer),
+html.palette-custom body #col-reorder-modal.customize-reorder .action-footer { border-color: var(--palette-border); }
+html.palette-custom body #overlay.customize-window .cx-column-row:is(:hover, .is-checked) {
+    background: var(--palette-selected);
+    border-color: var(--palette-accent);
+}
+html.palette-custom body #overlay.customize-window input[type="checkbox"] { accent-color: var(--palette-accent); }
+html.palette-custom body #overlay.customize-window .cx-feedback a { color: var(--palette-accent); }
+html.palette-custom body #overlay.customize-window #cx-column-search::placeholder { color: var(--palette-muted); }
+html.palette-custom body #overlay.customize-window #cx-column-search:focus {
+    border-color: var(--palette-accent) !important;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--palette-accent) 15%, transparent);
+}
+html.palette-custom body #overlay.customize-window .cx-body,
+html.palette-custom body #col-reorder-modal.customize-reorder #col-reorder-list { scrollbar-color: var(--palette-border) transparent; }
+/* Reorder rows have inline colors, and its helper text uses !important. */
+html.palette-custom body #col-reorder-modal.customize-reorder #col-reorder-list > div {
+    background: var(--palette-row) !important;
+    border-color: var(--palette-border) !important;
+    color: var(--palette-text);
+}
+html.palette-custom body #col-reorder-modal.customize-reorder #col-reorder-list > div:hover { border-color: var(--palette-accent) !important; }
+html.palette-custom body #col-reorder-modal.customize-reorder .devig-panel > p,
+html.palette-custom body #col-reorder-modal.customize-reorder #col-reorder-list > div > span:first-child { color: var(--palette-muted) !important; }
+html.palette-custom body #overlay.customize-window .cx-save,
+html.palette-custom body #col-reorder-modal.customize-reorder .btn-primary,
+html.palette-custom body #exclude-options #save-exclude {
+    background: var(--palette-accent) !important;
+    border-color: var(--palette-accent) !important;
+    color: var(--palette-bg) !important;
+}
 
 /* PM previews and full order books. Outcome and exchange colors identify data. */
 html.palette-custom body :is(#orderbook-preview, #novig-depth-dialog, #main-depth-dialog, #nba-prop-depth-dialog) {

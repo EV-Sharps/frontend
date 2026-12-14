@@ -6386,7 +6386,7 @@ function openColReorderModal(items, defaultOrder, savedOrder, isItemVisible) {
 			e.preventDefault();
 			e.dataTransfer.dropEffect = 'move';
 			list.querySelectorAll('[data-key]').forEach(i => i.style.boxShadow = '');
-			item.style.boxShadow = '0 -2px 0 #3b82f6';
+			item.style.boxShadow = '0 -2px 0 var(--palette-accent, #3b82f6)';
 		});
 		item.addEventListener('dragleave', () => { item.style.boxShadow = ''; });
 		item.addEventListener('drop', e => {

@@ -2150,6 +2150,20 @@ a.book-betslip-link:hover .book-odd-value {
 	#overlay.customize-window .cx-footer { padding: 10px 12px; }
 	#overlay.customize-window #cx-column-search { font-size: 16px; }
 }
+@media (max-width: 600px) {
+	#overlay.customize-window {
+		height: 100dvh;
+		padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+	}
+	#overlay.customize-window .cx-panel { width: 100%; max-width: 100%; height: 100%; max-height: 100%; }
+	#overlay.customize-window .cx-header { padding: 8px 10px 8px 12px; }
+	#overlay.customize-window .cx-subtitle,
+	#overlay.customize-window .cx-scale-help:not([data-tone="error"], [data-tone="success"]) { display: none; }
+	#overlay.customize-window .cx-toolbar { gap: 6px; padding-bottom: 8px; }
+	#overlay.customize-window .cx-tabs { padding-bottom: 8px; }
+	#overlay.customize-window .cx-footer { padding: 8px 12px; }
+	#overlay.customize-window .cx-footer-bottom { margin-top: 6px; }
+}
 @media (max-height: 440px) {
 	#overlay.customize-window .cx-header,
 	#col-reorder-modal.customize-reorder .modal-header { padding-top: 6px; padding-bottom: 6px; }
@@ -3322,15 +3336,16 @@ nav {
 	border-radius: 12px;
 }
 #card-modal-close {
-	position: absolute;
-	top: 8px;
-	right: 10px;
+	display: block;
+	width: 44px;
+	height: 44px;
+	margin: 0 0 0 auto;
+	padding: 0;
 	background: none;
 	border: none;
 	color: #94a3b8;
 	font-size: 1.3rem;
 	cursor: pointer;
-	z-index: 1;
 	line-height: 1;
 }
 

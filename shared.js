@@ -30,7 +30,14 @@ let CSV_DOWNLOADED = false;
 let ALL, PROP, DATE, MARK, GAME, TODAY, SPORT, PLAYER, DEVIG, WEIGHT, BOOST, PRETTY, IMP, DUE, CSV, BOOK, VIG, MIN, MAX, OU, SIDE, TEAMS, METHOD, REQUIRED, PLAYERS, HARD_HIT, L3, EXIT_VELO, DERBY, STREAM;
 let DEVIG_EXCLUDED = [];
 const ALL_WEIGHTABLE_BOOKS = ["circa", "pn", "fd", "dk", "b365", "espn", "mgm", "bol", "fn", "hr", "hr_az", "hr_oh", "bv", "cz", "fl", "br", "re", "kal", "nv", "poly", "px"];
-let KELLY_DOLLARS = false;
+// A page toggle overrides the profile only for the current visit.
+let KELLY_DOLLARS = null;
+function getProfileKellyDisplay() {
+	return typeof CURR_USER !== 'undefined' && CURR_USER?.metadata?.kelly_display === 'dollars' ? 'dollars' : 'units';
+}
+function kellyUsesDollars() {
+	return KELLY_DOLLARS ?? (getProfileKellyDisplay() === 'dollars');
+}
 const KELLY_FRACTIONS = [[1, 'Full'], [0.5, '½'], [0.25, '¼'], [0.125, '⅛'], [0.0625, '¹⁄₁₆']];
 const kellyPageOverrides = new Map();
 function validKellyFraction(value) {
@@ -2952,7 +2959,7 @@ const kellyFormatter = function(cell, params, rendered) {
 	if (data.prop == "separator") return "";
 	let ev = params.circa ? data["vs-circa_ev"] : data.ev;
 	const kelly = getKelly(data.line, parseFloat(ev));
-	if (KELLY_DOLLARS) {
+	if (kellyUsesDollars()) {
 		return `$${(kelly * getUnitSize()).toFixed(2)}`;
 	}
 	return `
@@ -2965,12 +2972,12 @@ const kellyFormatter = function(cell, params, rendered) {
 
 function formatKellyValue(kelly) {
 	if (!kelly) return "";
-	if (KELLY_DOLLARS) return `$${(kelly * getUnitSize()).toFixed(2)}`;
+	if (kellyUsesDollars()) return `$${(kelly * getUnitSize()).toFixed(2)}`;
 	return `${kelly.toFixed(2)}u`;
 }
 
 function toggleKellyDollars() {
-	KELLY_DOLLARS = !KELLY_DOLLARS;
+	KELLY_DOLLARS = !kellyUsesDollars();
 	const btn = document.getElementById('kelly-toggle-btn');
 	if (btn) btn.textContent = KELLY_DOLLARS ? '$' : 'u';
 	if (TABLE) TABLE.redraw(true);
@@ -3004,10 +3011,14 @@ function initKellyToggle() {
 		if (col.getWidth() < headerWidth) col.setWidth(headerWidth);
 	}
 	document.querySelectorAll('label[for="custom_kelly"]').forEach(label => { label.textContent = `${kellyFractionLabel()} Kelly`; });
-	if (el.querySelector('#kelly-toggle-btn')) return;
+	const existingToggle = el.querySelector('#kelly-toggle-btn');
+	if (existingToggle) {
+		existingToggle.textContent = kellyUsesDollars() ? '$' : 'u';
+		return;
+	}
 	const btn = document.createElement('button');
 	btn.id = 'kelly-toggle-btn';
-	btn.textContent = KELLY_DOLLARS ? '$' : 'u';
+	btn.textContent = kellyUsesDollars() ? '$' : 'u';
 	btn.className = 'kelly-toggle';
 	btn.title = 'Toggle units / dollars';
 	btn.addEventListener('click', (e) => {

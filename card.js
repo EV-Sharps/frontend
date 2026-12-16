@@ -464,6 +464,10 @@ function mountCardGameLogs(card) {
 	const row = card.playerLinesData, expanded = card.querySelector('.card-expanded');
 	if (!expanded || !row || (!row.player && PAGE !== 'ncaab') || row.blurred || PAGE === 'main' || liveNflMainMarket(row)
 		|| ['separator', 'fb', '1st pts'].includes(row.prop)) return;
+	if (PAGE === 'ncaab' && typeof NcaabHistoryUI !== 'undefined' && NcaabHistoryUI.paired(row)) {
+		NcaabHistoryUI.mountCard(row, expanded);
+		return;
+	}
 	const lazy = row.historyKey != null && typeof loadNbaPlayerHistory === 'function'
 		&& (row.sport === 'nba' || ['nba', 'pts', 'threes', 'outliers'].includes(PAGE));
 	const hasField = field => Array.isArray(row[field]) || typeof row[field] === 'string';

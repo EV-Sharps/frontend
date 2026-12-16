@@ -7526,6 +7526,9 @@ function initHitRateFilterUI() {
 		<div id="fb-hitrate-rows"></div>
 		<button type="button" class="fb-add-btn">Add hit-rate rule</button>
 		<p class="fb-stat-hint">All hit-rate rules must match. Uses the row's Over or Under side; missing history does not match.</p>`;
+	if (PAGE === 'ncaab') {
+		section.querySelector('.fb-stat-hint').textContent = 'Both teams checks each team at the selected line. Missing history and player props do not match a both-teams rule.';
+	}
 	section.addEventListener('click', event => event.stopPropagation());
 	const enabled = section.querySelector('#fb-hitrate-enabled');
 	const addRule = () => addStatFilterRow('hitRate', { field: periods[0], cmp: 'gte', value: '50' });
@@ -7900,6 +7903,14 @@ function createStatFilterRow(type, initial = {}) {
 		opt.textContent = def.labels?.[f] || statLabel(f);
 		fieldSel.appendChild(opt);
 	});
+	if (type === 'hitRate' && PAGE === 'ncaab') {
+		const group = document.createElement('optgroup');
+		group.label = 'Main lines';
+		for (const key of def.fields()) {
+			group.append(new Option('Both teams ? ' + def.labels[key], 'both:' + key));
+		}
+		fieldSel.append(group);
+	}
 	if (initial.field) fieldSel.value = initial.field;
 
 	const cmpSel = document.createElement("select");
@@ -8040,7 +8051,14 @@ function passesFilterBuilder(row, options = {}) {
 		for (const rule of (c.hitRate.rows || [])) {
 			const threshold = numFrom(rule.value);
 			if (!rule.field || threshold === null) continue;
-			const percent = filterHitRate(row, rule.field);
+			const both = rule.field.startsWith('both:');
+			const field = both ? rule.field.slice(5) : rule.field;
+			if (both) {
+				if (!row.oppHistory || row.player || row.blurred) return false;
+				const other = hitRatePercent(row.oppHistory.hitRates?.[field]);
+				if (other === null || !(rule.cmp === 'lte' ? other <= threshold : other >= threshold)) return false;
+			}
+			const percent = filterHitRate(row, field);
 			if (percent === null || !(rule.cmp === 'lte' ? percent <= threshold : percent >= threshold)) return false;
 		}
 	}

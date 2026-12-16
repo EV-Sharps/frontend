@@ -100,7 +100,9 @@ try:
             initial_props = HARNESS['prop_state'](page)
             rule('szn', 'gte', 70)
             choices = page.locator('#fb-hitrate-rows .fb-stat-field option').evaluate_all('(options) => options.map(o => o.value)')
-            expected_periods = ['szn', 'lyr'] if name == 'ncaab' else PERIODS.copy()
+            expected_periods = PERIODS.copy()
+            if name == 'ncaab':
+                expected_periods += ['both:' + key for key in PERIODS]
             if name in ['nba', 'pts', 'threes', 'outliers']:
                 expected_periods += ['career', 'bvt']
             assert choices == expected_periods, (name, choices)
@@ -113,8 +115,6 @@ try:
                 rule('lyr', 'gte', 70)
             action('applyFilterBuilder')
             matches = ['over match', 'under match', 'legacy season']
-            if name == 'ncaab':
-                matches += ['high recent']
             expect_names(matches)
             assert HARNESS['prop_state'](page) == initial_props
             HARNESS['check_layout'](page, width, 900)

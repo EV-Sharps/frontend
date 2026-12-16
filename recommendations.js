@@ -33,8 +33,11 @@
   function fillOptions(id, values, label) {
     const select = $(id), previous = select.value;
     select.replaceChildren(new Option(label, ''));
+    // A refresh can temporarily remove every quote from the chosen book.
+    // Keep that filter selected until the user clears it.
+    if (previous && id === 'reference-filter' && !values.includes(previous)) values.push(previous);
     [...new Set(values)].sort().forEach(value => {
-      select.add(new Option(id === 'book-filter' ? bookName(value) : value.toUpperCase(), value));
+      select.add(new Option(id === 'sport-filter' ? value.toUpperCase() : bookName(value), value));
     });
     if ([...select.options].some(option => option.value === previous)) select.value = previous;
   }
@@ -47,13 +50,22 @@
     const link = validLink(pick.link);
     const offer = `${bookLogo(pick.book)}<span class="rec-offer-copy"><strong>${esc(odds(pick.odds))}</strong><small>${esc(bookName(pick.book))}</small></span>${link ? '<span class="rec-offer-arrow" aria-hidden="true">↗</span>' : ''}`;
     const reasons = (pick.reasons || []).map(reason => `<li>${esc(reason)}</li>`).join('');
-    const references = Object.entries(pick.reference_probabilities || {});
+    const confirmed = pick.confirming_books || [];
+    const focused = !!report.criteria.min_confirmations;
+    const references = Object.entries(pick.reference_probabilities || {})
+      .sort(([a], [b]) => Number(confirmed.includes(b)) - Number(confirmed.includes(a)) ||
+        (pick.reference_ev?.[b] ?? 0) - (pick.reference_ev?.[a] ?? 0));
+    const support = confirmed.map(book => {
+      const value = edge(pick.reference_ev?.[book]);
+      return `<span class="rec-confirm" title="${esc(bookName(book))}"><span class="sr-only">${esc(bookName(book))} </span>${bookLogo(book)}${esc(value)}</span>`;
+    }).join('');
+    const limit = numeric(pick.liquidity) ? esc(dollars(pick.liquidity)) : '-';
     const rawSides = pick.main && (pick.prop === 'ml' || pick.prop.includes('spread')) ? 'Away / Home' : 'Over / Under';
     const refs = references.map(([book, probability]) =>
-      `<tr><td><span class="rec-reference-book">${bookLogo(book)}${esc(bookName(book))}</span></td><td>${esc(pct(Number(probability) * 100))}</td><td class="rec-reference-line" title="Fair odds implied by this reference probability">${esc(probabilityLine(probability))}</td><td class="rec-reference-raw" title="${esc(rawSides)} prices saved with this recommendation">${esc(referenceQuote(pick, book) ?? 'Not saved')}</td></tr>`).join('');
+      `<tr><td><span class="rec-reference-book">${bookLogo(book)}${esc(bookName(book))}</span></td><td class="${confirmed.includes(book) ? 'rec-confirmed' : ''}">${esc(edge(pick.reference_ev?.[book]))}</td><td>${esc(pct(Number(probability) * 100))}</td><td class="rec-reference-line" title="Fair odds implied by this reference probability">${esc(probabilityLine(probability))}</td><td class="rec-reference-raw" title="${esc(rawSides)} prices saved with this recommendation">${esc(referenceQuote(pick, book) ?? 'Not saved')}</td></tr>`).join('');
     const referenceLogos = references.map(([book, probability]) => {
       const raw = referenceQuote(pick, book);
-      const label = `${bookName(book)}: ${pct(Number(probability) * 100)}, fair line ${probabilityLine(probability)}${raw ? `, raw ${rawSides}: ${raw}` : ''}`;
+      const label = `${bookName(book)}: ${numeric(pick.reference_ev?.[book]) ? edge(pick.reference_ev[book]) + ' EV, ' : ''}${pct(Number(probability) * 100)}, fair line ${probabilityLine(probability)}${raw ? `, raw ${rawSides}: ${raw}` : ''}`;
       return `<span class="rec-reference-logo" title="${esc(label)}">${bookLogo(book)}<span class="sr-only">${esc(label)}</span></span>`;
     }).join('');
     const history = pick.history ? `<p>Saved logs: <strong>${esc(pick.history.hits)}/${esc(pick.history.games)}</strong> hits at this line. Historical context only.</p>` : '';
@@ -66,7 +78,7 @@
       <td class="rec-line-cell" data-label="Line"><strong>${esc(line)}</strong></td>
       <td class="rec-book-cell">${link ? `<a class="rec-offer" href="${esc(link)}" target="_blank" rel="noopener noreferrer" aria-label="Open ${esc(selectionLabel(pick))} at ${esc(bookName(pick.book))}">${offer}</a>` : `<span class="rec-offer">${offer}</span>`}</td>
       <td class="rec-fair-cell" data-label="Fair / Min."><span title="Fair odds">FV <strong>${esc(odds(pick.fair_odds))}</strong></span><small title="Minimum acceptable odds">Min ${esc(odds(pick.minimum_odds))}</small></td>
-      <td class="rec-liquidity-cell" data-label="Liquidity"><strong title="${numeric(pick.liquidity) ? 'Recorded liquidity on this side' : 'Liquidity not provided'}">${numeric(pick.liquidity) ? esc(dollars(pick.liquidity)) : '-'}</strong></td>
+      <td class="rec-liquidity-cell" data-label="${focused ? 'Confirmed by' : 'Liquidity'}">${focused ? support : limit}</td>
       <td class="rec-game-cell"><span class="rec-match"><span class="rec-sport">${esc(String(pick.sport).toUpperCase())}</span>${esc(String(pick.game).toUpperCase())}</span><small>${esc(timeLabel(pick.start, report.criteria.timezone))}</small></td>
       <td class="rec-reference-cell"><span class="rec-reference-logos">${referenceLogos}</span><small>${esc(pick.reference_groups)} groups</small></td>
       <td class="rec-details-cell"><button class="rec-toggle" type="button" aria-expanded="false" aria-controls="${detail.id}" aria-label="Qualification details for ${esc(selectionLabel(pick))}">Details <span aria-hidden="true">⌄</span></button></td>`;
@@ -74,7 +86,7 @@
       <h2>Why it qualified <span>${esc(pick.reference_groups)} reference groups</span></h2>
       <ul>${reasons}</ul><p>Fair odds: <strong>${esc(odds(pick.fair_odds))}</strong>. Quote updated ${esc(timeLabel(pick.quote_updated, report.criteria.timezone))}.</p>
       ${history}${!link ? '<p>No direct selection link is available. Locate this exact market and side at the book.</p>' : ''}</section>
-      ${refs ? `<div class="rec-ref-wrap" role="region" aria-label="Reference estimates" tabindex="0"><table class="rec-ref-table"><caption>Reference estimates</caption><thead><tr><th scope="col">Book</th><th scope="col">Probability</th><th scope="col">Fair line</th><th scope="col">Raw ${rawSides === 'Over / Under' ? 'O/U' : 'A/H'}</th></tr></thead><tbody>${refs}</tbody></table></div>` : ''}
+      ${refs ? `<div class="rec-ref-wrap" role="region" aria-label="Reference estimates" tabindex="0"><table class="rec-ref-table"><caption>Reference estimates</caption><thead><tr><th scope="col">Book</th><th scope="col">EV vs book</th><th scope="col">Probability</th><th scope="col">Fair line</th><th scope="col">Raw ${rawSides === 'Over / Under' ? 'O/U' : 'A/H'}</th></tr></thead><tbody>${refs}</tbody></table></div>` : ''}
       </div></td>`;
     const toggle = row.querySelector('.rec-toggle');
     const setExpanded = open => {
@@ -92,7 +104,8 @@
     if (!report) return;
     const c = report.criteria, fresh = availablePicks(report);
     const sport = $('sport-filter').value, market = $('market-filter').value, book = $('book-filter').value;
-    const shown = fresh.filter(p => (!sport || p.sport === sport) && (!book || p.book === book)
+    const against = $('reference-filter').value;
+    const shown = fresh.filter(p => (!against || p.reference_ev?.[against] > 0) && (!sport || p.sport === sport) && (!book || p.book === book)
       && (!market || Boolean(p.main) === (market === 'main')));
     const visible = shown.slice(0, visibleLimit);
     const openKeys = new Set([...document.querySelectorAll('.rec-pick.is-expanded')].map(el => el.dataset.key));
@@ -101,6 +114,7 @@
     $('pick-count').textContent = fresh.length;
     $('sport-count').textContent = new Set(fresh.map(p => p.sport)).size;
     $('edge-floor').textContent = pct(c.min_ev);
+    $('support-heading').textContent = c.min_confirmations ? 'Confirmed by' : 'Liquidity';
     $('list-caption').textContent = `${visible.length} of ${shown.length} matching plays · ${fresh.length} available · Ranked by conservative estimated value`;
     $('show-more').hidden = visible.length >= shown.length;
     $('show-more').textContent = `Show ${Math.min(pageSize, shown.length - visible.length)} more`;
@@ -121,7 +135,9 @@
       coverage.forEach(entry => Object.entries(entry.rejections || {}).forEach(([reason, count]) => {
         counts[reason] = (counts[reason] || 0) + Number(count);
       }));
-      const labels = { insufficient_edge: 'below the EV or stress-EV minimum', odds_range: 'outside the odds range',
+      const labels = { insufficient_confirmations: 'too few confirming books',
+        insufficient_ev_for_price: 'below the EV minimum for this price', reference_only_offer: 'used for comparison only',
+        insufficient_edge: 'below the EV or stress-EV minimum', odds_range: 'outside the odds range',
         insufficient_reference_support: 'too few eligible reference groups', reference_disagreement: 'reference prices disagree',
         different_date: 'not on the selected date', unsupported_settlement: 'unsupported settlement type',
         missing_selected_side_price: 'no price for this side', insufficient_or_unknown_liquidity: 'insufficient offer liquidity' };
@@ -141,15 +157,22 @@
     $('access-panel').hidden = true;
     const covered = [...report.picks, ...(report.coverage || [])];
     fillOptions('sport-filter', covered.map(p => p.sport), 'All sports');
-    fillOptions('book-filter', covered.map(p => p.book), 'All books');
+    const excluded = report.criteria.sportsbooks_only ? ['nv', 'px', 'kal', 'poly', 'mb'] : [];
+    fillOptions('book-filter', covered.map(p => p.book).filter(b => !excluded.includes(b)), 'All books');
+    const references = report.picks.flatMap(p => Object.keys(p.reference_ev || {}));
+    fillOptions('reference-filter', references, 'Any reference');
+    $('reference-filter').disabled = !references.length && !$('reference-filter').value;
     $('report-date').textContent = new Date(`${data.date}T12:00:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
     $('generated').textContent = `Published ${timeLabel(data.generated_at, data.criteria.timezone)}`;
     const c = report.criteria;
     $('criteria').innerHTML = [
-      [`${pct(c.min_ev)} estimated EV after fees`, `At least ${pct(c.min_floor_ev)} under the conservative estimate.`],
+      ...(c.min_confirmations ? [
+        [`${pct(c.short_min_ev)} EV below ${odds(c.short_price_below)}`, `${pct(c.min_ev)} EV at ${odds(c.short_price_below)} or longer. The conservative estimate must reach ${pct(c.min_floor_ev)}.`],
+        [`${c.min_confirmations} confirmations at ${pct(c.min_confirmation_ev)} EV each`, `Compare the sportsbook offer with ${c.confirmation_books.map(bookName).join(', ')}. Exchanges supply reference prices only.`]
+      ] : [[`${pct(c.min_ev)} estimated EV after fees`, `At least ${pct(c.min_floor_ev)} under the conservative estimate.`]]),
       [`${c.min_references}+ other reference groups`, c.require_anchor ? 'Includes Pinnacle or Circa. The offered book is excluded from its own estimate.' : 'The offered book is excluded from its own estimate.'],
       [`Quotes within ${c.max_age_minutes} minutes`, `Pregame only, at least ${c.min_minutes_to_start} minutes before the start.`],
-      //[`${dollars(c.min_liquidity)}+ exchange liquidity`, 'The recorded amount on the selected side. Unknown exchange limits are excluded.'],
+      ...(!c.sportsbooks_only && numeric(c.min_liquidity) ? [[`${dollars(c.min_liquidity)}+ exchange liquidity`, 'Measured on the selected side at the quoted price.']] : []),
       [`${odds(c.min_odds)} to ${odds(c.max_odds)}`, `Reference estimates within ${Number(c.max_probability_spread * 100).toFixed(1)} percentage points of each other.`],
       [data.selection_mode === 'book_sport_market' ? `Up to ${c.limit} props + ${c.limit} main lines per book, per sport` : 'Limited repeated exposure',
         data.selection_mode === 'book_sport_market'
@@ -210,7 +233,7 @@
   window.refreshRecommendations = refresh;
   registerOddsLiveRefresh(refresh, null);
   $('refresh').addEventListener('click', refresh);
-  ['sport-filter', 'market-filter', 'book-filter'].forEach(id => $(id).addEventListener('change', () => {
+  ['sport-filter', 'market-filter', 'book-filter', 'reference-filter'].forEach(id => $(id).addEventListener('change', () => {
     visibleLimit = pageSize;
     render();
   }));

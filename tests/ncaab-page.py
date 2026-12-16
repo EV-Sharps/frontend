@@ -1,5 +1,6 @@
 """Offline NCAAB prediction markets, filters, Customize and line comparisons."""
 from copy import deepcopy
+from datetime import datetime, timedelta, timezone
 from functools import partial
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -7,6 +8,7 @@ import runpy
 import tempfile
 from threading import Thread
 import unittest
+from urllib.parse import parse_qsl, urlsplit
 
 from playwright.sync_api import sync_playwright, expect
 
@@ -74,6 +76,48 @@ class NcaabTests(unittest.TestCase):
         auto = self.page.locator('.table-refresh-auto input')
         if auto.count():
             auto.uncheck()
+
+    def test_exchange_depth_is_lazy_and_only_on_exact_game_lines(self):
+        data = payload()
+        data['data'].append(dict(data['data'][4], prop='total', handicap=150.5))
+        data['props'].append('total')
+        now = datetime.now(timezone.utc)
+        marker = dict(updated=(now - timedelta(seconds=5)).isoformat(),
+                      expires_at=(now + timedelta(minutes=5)).isoformat())
+        books = {book: marker for book in ('kal', 'nv', 'px')}
+        data['mainDepthAvailable'] = {'duke @ unc': {
+            'spread': {'3.5': books}, 'ml': {'0.5': books}, 'total': {'150.5': books}}}
+        requests = []
+
+        def depth(route):
+            query = dict(parse_qsl(urlsplit(route.request.url).query))
+            requests.append(query)
+            names = ('over', 'under') if query['prop'] == 'total' else ('away', 'home')
+            entry = dict(schema_version=1, market_id='test', prop=query['prop'], line=query['line'],
+                         starts_at=query['start'], **marker, sides=[
+                             dict(side=name, truncated=False, orders=[dict(probability=.4, stake_usd=40,
+                                  opposite_stake_usd=60, payout_usd=100)]) for name in names])
+            route.fulfill(json=dict(schemaVersion=1, **query, entry=entry))
+
+        self.page.route('**/api/main-depth*', depth)
+        self.page.route('**/api/ncaab*', lambda route: route.fulfill(json=deepcopy(data)))
+        self.open('compact')
+        expect(self.page.locator('#table .nv-depth-trigger')).to_have_count(8)
+        self.assertFalse(requests)
+        self.page.locator('#table .nv-depth-trigger[data-depth-book="kal"]').first.click()
+        dialog = self.page.locator('#novig-depth-dialog')
+        expect(dialog.locator('.nv-depth-chart-row')).to_have_count(2)
+        expect(dialog.locator('.nv-depth-eyebrow')).to_contain_text('KALSHI')
+        self.assertEqual((requests[0]['sport'], requests[0]['book']), ('ncaab', 'kal'))
+        dialog.locator('.nv-depth-close').click()
+        self.page.set_viewport_size({'width': 390, 'height': 844})
+        self.open('mobile')
+        expect(self.page.locator('#card-container .nv-depth-trigger')).to_have_count(8)
+        self.page.locator('#card-container .nv-depth-trigger[data-depth-book="nv"]').first.click()
+        expect(dialog.locator('.nv-depth-chart-row')).to_have_count(2)
+        expect(dialog.locator('.nv-depth-eyebrow')).to_contain_text('NOVIG')
+        self.assertEqual(requests[-1]['book'], 'nv')
+        self.assertTrue(all(q['book'] in ('kal', 'nv') for q in requests))
 
     def test_game_market_stars_sync_with_cards_and_tracker(self):
         data = payload()
@@ -237,6 +281,67 @@ class NcaabTests(unittest.TestCase):
         self.assertEqual(self.page.evaluate("CURR_USER.metadata['ncaab-history-version']"), 1)
         self.page.evaluate('showHideUserTable(true)')
         self.assertFalse(self.page.evaluate("TABLE.getColumn('hitRates.L10').isVisible()"))
+
+    def paired_payload(self):
+        data = payload()
+        row = data['data'][5]
+        def rates(wins):
+            return {k: dict(w=wins, t=2, p=wins*50, pushes=1) for k in ('szn', 'L5', 'L10', 'L20')}
+        row.update(oppId='duke', scoreKey='unc', hitRate=50, hitRates=rates(1),
+                   oppHistory=dict(scoreKey='duke', logs=[-5, -3.5, -4], historyLine=-3.5,
+                                   historyUnder=True, hitRates=rates(2)))
+        data['teamScores'] = {
+            'unc': [['2099-10-01', 'abc', 64, 69], ['2099-10-02', 'xyz', None, None], ['2099-10-03', 'st', 75, 65]],
+            'duke': [['2099-10-01', 'def', 70, 75], ['2099-10-02', 'ghi', None, None], ['2099-10-03', 'jkl', 65, 69]]}
+        self.page.route('**/api/ncaab*', lambda route: route.fulfill(json=deepcopy(data)))
+
+    def test_paired_history_scores_and_both_teams_filter(self):
+        self.paired_payload()
+        self.open('compact')
+        table = self.page.locator('#table')
+        button = table.locator('.nch-button')
+        expect(button.locator('strong')).to_have_text(['UNC', 'vs DUKE'])
+        expect(button.locator('.nch-hit')).to_have_count(3)
+        expect(button.locator('.nch-push')).to_have_count(2)
+        row = table.locator('.tabulator-row').filter(has=self.page.locator('.nch-button'))
+        expect(row.locator('[tabulator-field="hitRates.L10"]')).to_contain_text('100%')
+        button.click()
+        dialog = self.page.locator('.nch-dialog')
+        expect(dialog).to_be_visible()
+        expect(dialog).to_contain_text('DUKE opponents -3.5')
+        expect(dialog).to_contain_text('75–65')
+        expect(dialog).to_contain_text('2/2 · 1 push')
+        dialog.locator('select').select_option('lyr')
+        expect(dialog.locator('section p')).to_have_count(2)
+        self.page.keyboard.press('Escape')
+        expect(dialog).to_have_count(0)
+        HARNESS['open_window'](self.page)
+        self.page.locator('#fb-hitrate-enabled').check()
+        self.page.locator('#fb-hitrate-rows select').first.select_option('both:L10')
+        self.page.locator('#fb-hitrate-rows input').first.fill('50')
+        self.page.locator('button[onclick="applyFilterBuilder()"]').click()
+        self.assertEqual(self.page.evaluate("TABLE.getData('active').map(r=>r.teamId)"), ['unc'])
+        self.assertTrue(self.page.evaluate("""() => {
+            const row = TABLE.getData('active')[0];
+            const rule = FB_CONFIG.hitRate.rows[0];
+            rule.cmp='lte'; rule.value='80';
+            return !passesFilterBuilder(row) && !passesFilterBuilder({...row,oppHistory:{hitRates:{}}})
+                && !passesFilterBuilder({...row,blurred:true});
+        }"""))
+
+    def test_mobile_paired_history(self):
+        self.paired_payload()
+        self.page.set_viewport_size({'width': 375, 'height': 812})
+        self.open('mobile')
+        card = self.page.locator('#card-container .data-card').filter(has=self.page.locator('.nch-card'))
+        card.locator('.card-header').click(position={'x': 4, 'y': 4})
+        expect(card.locator('.nch-card')).to_be_visible()
+        card.locator('.nch-button').click()
+        dialog = self.page.locator('.nch-dialog')
+        expect(dialog).to_be_visible()
+        self.assertTrue(dialog.evaluate('el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth'))
+        dialog.locator('button').click()
+        expect(card.locator('.nch-card')).to_be_visible()
 
     def test_mobile_team_and_player_logs_use_correct_line_and_side(self):
         self.page.set_viewport_size({'width': 390, 'height': 844})

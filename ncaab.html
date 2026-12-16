@@ -13,6 +13,8 @@
 	<link href="tabulator.min.css" rel="stylesheet">
 	<link href="flatpickr.min.css" rel="stylesheet">
 	<link href="style.css?v=20261211-scrollbar-2" rel="stylesheet">
+	<link href="novig-depth.css" rel="stylesheet">
+	<link href="ncaab-history.css?v=20261216" rel="stylesheet">
 	<style>
 		#table {
 			width: auto;
@@ -600,9 +602,12 @@
 	<script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"></script>
 	<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 	<script src="page-performance.js"></script>
-	<script type="text/javascript" src="shared.js"></script>
+	<script type="text/javascript" src="shared.js?v=20261216-history"></script>
+	<script src="ncaab-history.js?v=20261216"></script>
 	<script src="parlay-builder.js?v=20261211-3"></script>
 	<script src="player-lines.js"></script>
+	<script src="novig-depth.js"></script>
+	<script src="main-depth.js?v=20261216-ncaab"></script>
 	<script src="auth.js"></script>
 	<script type="text/javascript">
 		PAGE = "ncaab";
@@ -803,8 +808,8 @@
 					},
 					{title: "Opp", field: "opp", formatter: oppFormatter, formatterParams: {is_pitcher: false}, hozAlign: "left", width: 80},
 					{title: `Circa<br>${timeAgo(UPDATED ? 0 : UPDATED[PAGE]["circa"], short=true)}`, field: "bookOdds.circa",  width: 70, sorter: "number", formatter: evOddsFormatter},
-					{title: "Kalshi", field: "bookOdds.kal", width: 88, sorter: "number", formatter: evOddsFormatter},
-					{title: "Novig", field: "bookOdds.nv", width: 88, sorter: "number", formatter: evOddsFormatter},
+					{title: "Kalshi", field: "bookOdds.kal", width: 88, sorter: "number", formatter: NovigDepth.formatter(evOddsFormatter, {book: "kal"})},
+					{title: "Novig", field: "bookOdds.nv", width: 88, sorter: "number", formatter: NovigDepth.formatter(evOddsFormatter, {book: "nv"})},
 					{title: "ProphetX", field: "bookOdds.px", width: 88, sorter: "number", formatter: evOddsFormatter},
 					{title: "Polymarket", field: "bookOdds.poly", width: 88, sorter: "number", formatter: evOddsFormatter},
 					{title: `FD<br>${timeAgo(UPDATED ? 0 : UPDATED[PAGE]["fd"], short=true)}`, field: "bookOdds.fd",  width: 70, sorter: "number", formatter: evOddsFormatter},
@@ -822,21 +827,7 @@
 					{title: `Kambi<br>${timeAgo(UPDATED ? 0 : UPDATED[PAGE]["kambi"], short=true)}`, field: "bookOdds.kambi",  width: 70, sorter: "number", formatter: evOddsFormatter},
 					{title: `BOL<br>${timeAgo(UPDATED ? 0 : UPDATED[PAGE]["bol"], short=true)}`, field: "bookOdds.bol",  width: 70, sorter: "number", formatter: evOddsFormatter},
 					{title: `PN<br>${timeAgo(UPDATED ? 0 : UPDATED[PAGE]["pn"], short=true)}`, field: "bookOdds.pn",  width: 70, sorter: "number", formatter: evOddsFormatter},
-					{
-						title: "Game Logs<br> ➡️ Most Recent",
-						field: "logs",
-						width: 160,
-						formatter: chartFormatter,
-						formatterParams:{type:"bar"},
-						responsive: 3,
-						visible: MOBILE ? false : true
-					},
-					{title: "Season</br>Hit Rate", field: "hitRate",  sorter: "number", formatter: percentFormatterLYR,  width: MOBILE ? 40 : 60, responsive: 2},
-					...[5, 10, 20].map(count => ({title: `L${count}<br>Hit Rate`, field: `hitRates.L${count}`, width: 60,
-						formatter: hitRateFormatter, sorter: hitRateSorter, responsive: 2,
-						headerTooltip: "Games that beat this line on the selected side. Pushes are not hits.",
-						tooltip: (event, cell) => { const rate = cell.getValue(); return cell.getRow().getData().blurred || !rate?.t ? "" : `${rate.w}/${rate.t} games hit; ${rate.pushes || 0} pushes`; }})),
-					{title: "Last Year</br>Hit Rate", field: "hitRateLYR",  sorter: "number", formatter: percentFormatterLYR,  width: MOBILE ? 40 : 60, responsive: 2},
+					...NcaabHistoryUI.columns(),
 					{field: "game", visible: false}
 				]
 			});
@@ -939,7 +930,7 @@
 		});
 	</script>
 	<script type="text/javascript" src="filter.js"></script>
-	<script type="text/javascript" src="card.js"></script>
+	<script type="text/javascript" src="card.js?v=20261216-history"></script>
 	<script type="text/javascript" src="weights.js"></script>
 	<script type="text/javascript" src="record_ncaab.js"></script>
 	<script>handleSession();</script>

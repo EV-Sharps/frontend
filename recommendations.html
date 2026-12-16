@@ -6,7 +6,7 @@
   <title>Daily recommendations | +EV Sharps</title>
   <meta name="description" content="A daily shortlist of player props and main lines, screened for price, market agreement and liquidity.">
   <link rel="stylesheet" href="style.css?v=20261211-scrollbar-2">
-  <link rel="stylesheet" href="recommendations.css?v=20261215">
+  <link rel="stylesheet" href="recommendations.css?v=20261216-confirmed">
   <link rel="icon" type="image/x-icon" sizes="16x16 32x32 48x48 64x64 128x128 256x256" href="/favicon.ico?v=20261208-4">
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=20261208-4">
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261208-4">
@@ -53,7 +53,8 @@
           <div class="rec-filters">
             <label>Sport<select id="sport-filter"><option value="">All sports</option></select></label>
             <label>Market<select id="market-filter"><option value="">All markets</option><option value="props">Player props</option><option value="main">Main lines</option></select></label>
-            <label>Book<select id="book-filter"><option value="">All books</option></select></label>
+            <label>Offer at<select id="book-filter"><option value="">All books</option></select></label>
+            <label>+EV vs<select id="reference-filter"><option value="">Any reference</option></select></label>
           </div>
           <p id="list-caption" class="rec-caption">Ranked by conservative estimated value.</p>
           <div id="empty-state" class="rec-empty" hidden><h2>No qualifying plays</h2><p>The shortlist will appear when prices meet the criteria.</p></div>
@@ -67,7 +68,7 @@
                 <th scope="col">Line</th>
                 <th scope="col">Book / Odds</th>
                 <th scope="col">Fair / Min. odds</th>
-                <th scope="col">Liquidity</th>
+                <th scope="col" id="support-heading">Liquidity</th>
                 <th scope="col">Game</th>
                 <th scope="col">References</th>
                 <th scope="col"><span class="sr-only">Qualification details</span></th>
@@ -99,6 +100,12 @@
         <p id="performance-period" class="rec-caption"></p>
         <div id="performance-summary" class="rec-summary rec-performance-summary" aria-label="All-time performance"></div>
         <p id="performance-unique" class="rec-caption" hidden></p>
+        <section id="model-results" hidden><h3>By recommendation screen</h3>
+          <div class="rec-table-wrap"><table class="rec-table rec-performance-table">
+            <thead><tr><th>Screen</th><th>W-L-P</th><th>Net units</th><th>ROI</th><th>Pending / ungraded</th></tr></thead>
+            <tbody id="performance-models"></tbody>
+          </table></div>
+        </section>
         <div class="rec-performance-breakdowns">
           <section><h3>By betting book</h3><div class="rec-table-wrap"><table class="rec-table rec-performance-table"><caption class="sr-only">All-time offered-bet results by betting book</caption><thead><tr><th>Book</th><th>W-L-P</th><th>Net units</th><th>ROI</th><th>Pending / ungraded</th></tr></thead><tbody id="performance-books"></tbody></table></div></section>
           <section><h3>By sport</h3><div class="rec-table-wrap"><table class="rec-table rec-performance-table"><caption class="sr-only">All-time offered-bet results by sport, across all books</caption><thead><tr><th>Sport</th><th>W-L-P</th><th>Net units</th><th>ROI</th><th>Pending / ungraded</th></tr></thead><tbody id="performance-sports"></tbody></table></div></section>
@@ -114,8 +121,8 @@
   <script src="shared.js"></script>
   <script src="auth.js"></script>
   <script src="page-performance.js"></script>
-  <script src="recommendations-performance.js?v=20261003-performance2"></script>
+  <script src="recommendations-performance.js?v=20261216-confirmed"></script>
   <script src="recommendation-data.js"></script>
-  <script src="recommendations.js?v=20261215"></script>
+  <script src="recommendations.js?v=20261216-confirmed"></script>
 </body>
 </html>

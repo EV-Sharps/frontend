@@ -54,7 +54,7 @@
   function clear() {
     data = null;
     $('performance-data').hidden = true;
-    ['performance-results', 'performance-books', 'performance-sports', 'performance-markets', 'performance-summary'].forEach(id => $(id).replaceChildren());
+    ['performance-models', 'performance-results', 'performance-books', 'performance-sports', 'performance-markets', 'performance-summary'].forEach(id => $(id).replaceChildren());
     $('performance-policy').textContent = '';
     $('performance-period').textContent = '';
     $('performance-unique').textContent = '';
@@ -91,6 +91,11 @@
     const unique = data.unique_summary;
     $('performance-unique').hidden = Boolean(book) || !unique;
     $('performance-unique').textContent = unique ? `One pick per market: ${count(unique.tracked)} unique selections, ${record(unique)} W-L-P, ${signed(unique.profit_units, 'u')}, ${pct(unique.roi_pct)} ROI. Uses the highest-ranked offer in the market's first publication; later prices, lines and sides do not replace it.` : '';
+    $('model-results').hidden = !data.by_model?.length;
+    breakdown('performance-models', data.by_model || [], 'version', value => ({
+      'recommendations-confirmed-v2': 'Confirmed prices',
+      'recommendations-conservative-median-v1': 'Original'
+    })[value] || value);
     breakdown('performance-books', data.by_book, 'book', bookName);
     breakdown('performance-sports', data.by_sport, 'sport', value => String(value || '').toUpperCase());
     breakdown('performance-markets', data.by_market, 'market', value => ({ props: 'Player props', main: 'Main lines' })[value] || title(value));

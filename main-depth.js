@@ -3,7 +3,7 @@
   'use strict';
   const AGE = 15 * 60 * 1000, BOOKS = ['nv', 'kal', 'px'];
   const NAMES = {nv: 'Novig', kal: 'Kalshi', px: 'ProphetX'};
-  const SPORTS = ['nhl', 'nba', 'nfl', 'mlb', 'ncaaf', 'wnba'];
+  const SPORTS = ['nhl', 'nba', 'nfl', 'mlb', 'ncaaf', 'wnba', 'ncaab'];
   const PROPS = ['ml', 'spread', 'total', 'away_total', 'home_total'];
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
   const number = value => (typeof value === 'number' || typeof value === 'string') && /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(String(value).trim()) && Number.isFinite(Number(value)) ? Number(value) : null;
@@ -24,6 +24,7 @@
   function identity(row, payload = {}, options = {}) {
     const sport = String(row?.sport || options.sport || sportOf()).toLowerCase();
     if (!row || row.blurred || !SPORTS.includes(sport) || !PROPS.includes(row.prop) || typeof row.game !== 'string') return null;
+    if (sport === 'ncaab' && (row.player || !['ml', 'spread', 'total'].includes(row.prop))) return null;
     const teams = row.game.split(' @ ');
     if (teams.length !== 2 || teams.some(team => !team.trim())) return null;
     const home = row.under === true || row.under === 1;
@@ -67,7 +68,7 @@
 
   function context(row, payload, book, options = {}) {
     const access = resetAccess(), market = identity(row, payload, options), now = options.now ?? Date.now();
-    if (!market || !BOOKS.includes(book)) return null;
+    if (!market || !BOOKS.includes(book) || (market.sport === 'ncaab' && book === 'px')) return null;
     const marker = payload.mainDepthAvailable?.[market.game]?.[market.prop]?.[market.line]?.[book];
     if (!marker || !fresh(marker.updated, marker.expires_at, market.starts, now)) return null;
     return {...market, book, marker, access, generation: lazy.generation,

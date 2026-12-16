@@ -1,0 +1,44 @@
+/* Keep team histories aligned with the two stacked prices and compact rows. */
+.nch-pair { display: grid; width: 100%; line-height: 11px; font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.nch-pair small { font-size: .9em; color: var(--palette-muted, #b9c7d2); font-weight: 400; }
+.stacked-odds .nch-pair, .nch-card .nch-pair { line-height: 18px; font-size: 12px; }
+button.nch-button {
+	display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; padding: 0;
+	border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
+.nch-button:hover, .nch-button:focus-visible { background: var(--palette-panel, #263341); }
+.nch-button > span:last-child { color: var(--palette-accent, #90c1e5); }
+.nch-strip { display: grid; grid-template-columns: 62px repeat(10, 1fr); gap: 2px; align-items: center; text-align: left; }
+.nch-strip strong { font-size: 10px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nch-hit { color: #56dca5; }
+.nch-miss { color: #fb8b99; }
+.nch-push { color: #efbf63; }
+.nch-strip i { height: .76em; border-radius: 2px; }
+.nch-strip i[class] { background: currentColor; }
+.nch-strip .nch-miss { height: .42em; }
+.nch-strip .nch-push { height: 2px; }
+.nch-dialog {
+	box-sizing: border-box; width: min(710px, 96vw); max-height: 85dvh; padding: 14px;
+	border: 1px solid var(--palette-border, #40546b); border-radius: 10px;
+	background: var(--palette-panel, #192634); color: var(--palette-text, #eef3f9);
+	font-size: 13px; overflow: auto; overscroll-behavior: contain;
+}
+.nch-dialog::backdrop { background: rgb(0 0 0 / .55); }
+.nch-dialog header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.nch-dialog header strong { flex: 1; min-width: 100px; }
+.nch-dialog :is(select, button) {
+	width: auto; padding: 5px 9px; border-radius: 5px; font: inherit; cursor: pointer;
+	color: inherit; background: var(--palette-bg, #101921); border: 1px solid var(--palette-border, #40546b);
+}
+.nch-dialog p { font-size: 12px; color: var(--palette-muted, #b9c7d2); margin: 8px 0 14px; }
+.nch-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr)); gap: 16px; }
+.nch-details strong { display: block; color: var(--palette-accent, #90c1e5); margin-bottom: 4px; }
+.nch-details table, .nch-card table { margin-top: 6px; border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
+:is(.nch-details, .nch-card) :is(td, th) { padding: 5px 2px; text-align: center; border-top: 1px solid var(--palette-border, #40546b); }
+.nch-details td:last-child { text-transform: capitalize; }
+.nch-card { min-width: 0; font-size: 13px; }
+.nch-card .nch-button { min-height: 44px; }
+.nch-card td, .nch-card th { font-size: 11px; }
+@media (pointer: coarse) {
+	.nch-dialog :is(select, button) { min-height: 44px; min-width: 44px; }
+}

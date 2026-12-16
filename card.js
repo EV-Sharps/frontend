@@ -963,10 +963,7 @@ function collegeCardMatchup(row, images) {
 		const name = escapeHtml(school);
 		return `<span class="college-card-team"><span aria-hidden="true">${images[i]}</span>${i === side ? `<strong>${name}</strong>` : `<span>${name}</span>`}</span>`;
 	});
-	return {
-		selected: schools[side],
-		html: `<div class="card-row college-card-matchup">${teams[0]} <span>@</span> ${teams[1]}</div>`,
-	};
+	return `<div class="card-row college-card-matchup">${teams[0]} <span>@</span> ${teams[1]}</div>`;
 }
 
 function updateExistingCard(card, rowData) {
@@ -988,13 +985,14 @@ function updateExistingCard(card, rowData) {
 	let player = title(rowData.player);
 	const gameImages = getGameImgs(rowData, {});
 	const gameImg = gameImages ? gameImages.join(" @ ") : "";
-	const college = sport.includes("ncaa") && gameImages ? collegeCardMatchup(rowData, gameImages) : null;
+	const isCollege = sport.includes("ncaa") && !!gameImages;
 	const firstBasket = ["fb", "1st pts"].includes(rowData.prop);
 	let propDisplay = firstBasket ? "" : rowData.prop.toUpperCase();
 
 	const isTeamTotal = rowData.prop === "home_total" || rowData.prop === "away_total";
+	const shortGame = isCollege && typeof rowData.gameId === "string" && rowData.gameId.includes(" @ ") ? rowData.gameId : "";
 	if (isTeamTotal) {
-		const game = rowData.game || rowData.gameId || "";
+		const game = shortGame || rowData.game || rowData.gameId || "";
 		const [awayTeam, homeTeam] = game.split(" @ ");
 		const teamTotalTeam = rowData.prop === "away_total" ? awayTeam : homeTeam;
 		if (teamTotalTeam) {
@@ -1008,14 +1006,11 @@ function updateExistingCard(card, rowData) {
 	}
 	const gameMarket = PAGE === 'main' || (PAGE === 'ncaab' && !rowData.player);
 	if (gameMarket && typeof PlayerLines !== 'undefined') {
-		player = PlayerLines.mainMarketLabel(rowData.prop, rowData);
+		player = PlayerLines.mainMarketLabel(rowData.prop, shortGame ? { game: shortGame } : rowData);
 		if (/(?:^|_)(?:ml|spread)$/.test(rowData.prop)) {
-			player = `${college?.selected || String(team || '').toUpperCase()} ${player}`;
+			player = `${String(team || '').toUpperCase()} ${player}`;
 		}
-		if (college) {
-			if (isTeamTotal) player = `${college.selected} Team Total`;
-			propDisplay = "";
-		}
+		if (isCollege) propDisplay = "";
 	}
 	const liveMain = liveNflMainMarket(rowData);
 	if (liveMain) {
@@ -1036,7 +1031,7 @@ function updateExistingCard(card, rowData) {
 
 	const playerRowContent = `
 		<div class="player-content-stack">
-			${college ? "" : teamImg}
+			${isCollege ? gameImg : teamImg}
 			<div style="font-size: 0.7rem;display:flex;flex-direction:column;text-align:center;">
 				<span class="pos">${rowData.pos || ""}</span>
 				<span class="bats">${(PAGE === "dingers") ? rowData.bats : avgMin || ""}</span>
@@ -1106,7 +1101,6 @@ function updateExistingCard(card, rowData) {
 		</div>` : "";
 	header.innerHTML = `
 		<div class="card-row player-prop-row">${playerRowContent}</div>
-		${college?.html || ""}
 		<div class="card-row ev-book-row">${evBookRowContent}</div>
 		<div class="card-row all-books-row">${allBooksHtml}</div>
 
@@ -1156,7 +1150,7 @@ function updateExistingCard(card, rowData) {
 			: `<div class="metric-pill" style="font-weight:600; font-size:0.85rem;"><img class="wind" src="logos/${_w.windLogo}" style="height:14px;vertical-align:middle;"> ${_w.wind} mph ${_w.temp}</div>`
 	) : "";
 	const oppRankValue = resolveOppRankValue(rowData);
-	const gamePill = `<div class="metric-pill card-game-pill">
+	const gamePill = isCollege ? "" : `<div class="metric-pill card-game-pill">
 		<div style="font-weight:700; font-size:0.95rem;display:flex;">${gameImg}</div>
 		<div style="opacity:0.85; font-size:0.72rem;">Game</div>
 	</div>`;
@@ -1205,7 +1199,15 @@ function updateExistingCard(card, rowData) {
 	card.classList.toggle("expanded", shouldOpen);
 
 	mountCardGameLogs(card);
-	collapsedBody.querySelector('.card-expanded')?.insertAdjacentHTML('beforeend', detailActions);
+	const expanded = collapsedBody.querySelector('.card-expanded');
+	if (isCollege) {
+		// Paired team history replaces Trends. Standard game logs follow it.
+		const history = expanded.querySelector('.nch-card, .card-game-logs') || expanded.querySelector('.expanded-trends');
+		history?.insertAdjacentHTML('beforebegin', collegeCardMatchup(rowData, gameImages));
+		const ranks = expanded.querySelector('.expanded-ranks');
+		if (ranks && !ranks.childElementCount) ranks.remove();
+	}
+	expanded.insertAdjacentHTML('beforeend', detailActions);
 
 }
 

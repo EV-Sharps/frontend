@@ -77,7 +77,7 @@ class NcaabTests(unittest.TestCase):
         if auto.count():
             auto.uncheck()
 
-    def test_mobile_matchup_names_and_selected_school_fit_without_expanding(self):
+    def test_mobile_matchup_names_only_show_above_expanded_game_logs(self):
         data = payload()
         game = 'maryland eastern shore @ st josephs'
         teams = dict(game=game, gameId='umes @ joes', awayTeamId='umes', homeTeamId='joes',
@@ -90,19 +90,29 @@ class NcaabTests(unittest.TestCase):
         self.page.route('**/api/ncaab*', lambda route: route.fulfill(json=data))
         self.page.set_viewport_size({'width': 320, 'height': 740})
         self.open('mobile')
-        cards = self.page.locator('#card-container .data-card:not(.expanded)')
+        cards = self.page.locator('#card-container .data-card')
         expect(cards).to_have_count(3)
-        for label in ("Saint Joseph's Spread", 'Test Guard'):
+        expect(cards.locator('.college-card-matchup:visible')).to_have_count(0)
+        for label in ('JOES Spread', 'Test Guard'):
             card = cards.filter(has=self.page.locator('.player-name', has_text=label))
+            expect(card.locator('.player-prop-row .game-img')).to_have_count(2)
+            expect(card.locator('.player-prop-row')).not_to_contain_text("Saint Joseph's")
             line = card.locator('.college-card-matchup')
+            card.locator('.card-arrow-container').click()
             expect(line).to_be_visible()
             expect(line).to_have_text("Maryland Eastern Shore @ Saint Joseph's")
             expect(line.locator('.game-img')).to_have_count(2)
             expect(line.locator('strong')).to_have_text("Saint Joseph's")
+            expect(card.locator('.college-card-matchup + .card-game-logs')).to_be_visible()
+            self.assertTrue(line.evaluate('r => r.scrollWidth <= r.clientWidth && r.getBoundingClientRect().right <= innerWidth'))
+            card.locator('.card-arrow-container').click()
+            expect(line).to_be_hidden()
         total = cards.filter(has=self.page.locator('.player-name', has_text='Total'))
+        total.locator('.card-arrow-container').click()
+        expect(total.locator('.college-card-matchup')).to_be_visible()
         expect(total.locator('.college-card-matchup')).to_have_text('Duke @ North Carolina')
         expect(total.locator('.college-card-matchup strong')).to_have_count(0)
-        self.assertTrue(cards.locator('.player-prop-row, .college-card-matchup').evaluate_all(
+        self.assertTrue(cards.locator('.player-prop-row').evaluate_all(
             '(rows) => rows.every(r => r.scrollWidth <= r.clientWidth && r.getBoundingClientRect().right <= innerWidth)'))
 
     def test_book_links_follow_the_selected_side_on_tables_and_cards(self):
@@ -389,8 +399,10 @@ class NcaabTests(unittest.TestCase):
         self.page.set_viewport_size({'width': 375, 'height': 812})
         self.open('mobile')
         card = self.page.locator('#card-container .data-card').filter(has=self.page.locator('.nch-card'))
+        expect(card.locator('.college-card-matchup')).to_be_hidden()
         card.locator('.card-header').click(position={'x': 4, 'y': 4})
-        expect(card.locator('.nch-card')).to_be_visible()
+        expect(card.locator('.college-card-matchup + .nch-card')).to_be_visible()
+        expect(card.locator('.college-card-matchup')).to_have_text('Duke @ North Carolina')
         card.locator('.nch-button').click()
         dialog = self.page.locator('.nch-dialog')
         expect(dialog).to_be_visible()

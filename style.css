@@ -1729,6 +1729,7 @@ html.odds-app #app > main { min-height: 0; }
 }
 .college-card-matchup {
 	display: flex;
+	font-weight: normal;
 	align-items: center;
 	justify-content: center;
 	gap: 8px;

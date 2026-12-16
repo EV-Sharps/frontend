@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Feed health | +EV Sharps</title>
+  <link rel="icon" href="/favicon.ico?v=20261208-4">
+  <link rel="stylesheet" href="palette.css?v=20261211-2">
+  <script src="palette.js?v=20261211-2"></script>
+  <link rel="stylesheet" href="health.css?v=2">
+</head>
+<body>
+  <header><div class="wrap"><a class="brand" href="/">+EV <span>Sharps</span></a>
+    <a id="account" href="profile.html">My account &#8599;</a></div></header>
+  <main class="wrap">
+    <div class="intro"><div><h1>Feed health</h1><p id="status" role="status">Checking access&hellip;</p></div>
+      <button hidden id="refresh" type="button">Refresh now</button></div>
+    <div id="login" hidden><button id="google">Sign in with Google</button> <button id="discord">Sign in with Discord</button></div>
+    <div id="dashboard" hidden>
+      <div id="notice" role="alert" hidden></div>
+      <dl id="metrics"></dl>
+      <details id="profile" hidden>
+        <summary><strong>Loop performance</strong><span id="cycle"></span></summary>
+        <div class="profile-body">
+          <p id="running"></p>
+          <div class="scroll">
+            <table aria-label="Tasks ranked by total elapsed time over the last hour">
+              <thead><tr><th>Task</th><th>Runs</th><th>Total</th><th>Average</th><th>P95</th><th>Slowest</th><th>Errors</th><th>Max RSS change</th></tr></thead>
+              <tbody id="tasks"></tbody>
+            </table>
+          </div>
+          <p class="legend">Last hour, ranked by total time. Cycles exclude the scheduled sleep. Background jobs include submission time only. CPU and memory cover the whole loop process, including concurrent work.</p>
+        </div>
+      </details>
+      <section aria-label="Feed activity">
+        <div class="toolbar">
+          <div class="tabs" role="group" aria-label="Feed type">
+            <button data-kind="all" aria-pressed="true">All</button>
+            <button data-kind="fetch" aria-pressed="false">Collectors</button>
+            <button data-kind="feed" aria-pressed="false">Published</button>
+            <button data-kind="depth" aria-pressed="false">Depth</button>
+          </div>
+          <div class="filters">
+            <select id="league" aria-label="Sport"><option value="">All sports</option></select>
+            <label><input type="checkbox" id="issues"> Needs attention</label>
+          </div>
+        </div>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>Feed</th><th>Status</th><th>Last success</th><th>Last attempt</th><th>Volume</th><th>Duration</th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+          <p hidden id="empty">No feeds match these filters.</p>
+        </div>
+      </section>
+      <p class="legend">Published counts are rows; depth counts are games. Times reflect completed checks, not the age of individual prices. Credits reset here at midnight UTC.</p>
+    </div>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="shared.js"></script><script src="auth.js"></script><script src="health.js?v=2"></script>
+</body>
+</html>

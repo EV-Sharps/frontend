@@ -4,7 +4,8 @@ body.recommendations-page::before { display: none; }
 .recommendations-page * { box-sizing: border-box; }
 .recommendations-page [hidden] { display: none !important; }
 .recommendations-page h2 { display: block; text-align: left; }
-.rec-view-tabs { display: flex; gap: 8px; margin-bottom: 20px; }
+.rec-view-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 20px; }
+.rec-view-tabs #plays-link { font-size: 13px; font-weight: 600; padding: 8px; }
 .rec-view-tabs button[aria-pressed="true"] { background: #253a37; border-color: #65ad95; color: #c2f7de; }
 .rec-performance-heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin: 20px 0; }
 .rec-performance-heading h2 { margin: 0 0 8px; font-size: 21px; }

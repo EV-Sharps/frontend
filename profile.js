@@ -24,12 +24,36 @@ function showProfileState(state) {
 	})) document.getElementById(id).hidden = !visible;
 }
 
+const profileBookList = document.getElementById('profile-book-list');
+const bookNames = { fd: 'FanDuel', dk: 'DraftKings', espn: 'theScore Bet', hr: 'Hard Rock', hr_az: 'Hard Rock AZ',
+	hr_oh: 'Hard Rock OH', mb: 'Matchbook', myb: 'MyBookie', bs: 'Betsson', bw: 'Betway' };
+const profileBooks = [...ALL_WEIGHTABLE_BOOKS.filter(book => !['pn', 'circa'].includes(book)), 'mb', 'myb', 'bs', 'bw'];
+for (const book of profileBooks) {
+	const label = document.createElement('label');
+	const input = document.createElement('input');
+	input.type = 'checkbox';
+	input.value = book;
+	label.append(input, bookNames[book] || parseBook(book));
+	profileBookList.append(label);
+}
+function selectedProfileBooks() {
+	return Array.from(profileBookList.querySelectorAll('input:checked'), input => input.value);
+}
+for (const id of ['books-all', 'books-clear']) {
+	document.getElementById(id).onclick = () => {
+		for (const input of profileBookList.querySelectorAll('input')) input.checked = id === 'books-all';
+		profileBookList.dispatchEvent(new Event('change', { bubbles: true }));
+	};
+}
+
 function preferenceValues() {
-	return JSON.stringify(['state-select', 'odds-format-select', 'profile-palette', 'profile-table-scale', 'mobile-dropdown-alignment-select', 'unit-size-input', 'profile-kelly-display', 'profile-kelly-fraction', 'profile-kelly-custom'].map(id => document.getElementById(id).value));
+	return JSON.stringify(['state-select', 'odds-format-select', 'profile-palette', 'profile-table-scale', 'mobile-dropdown-alignment-select', 'unit-size-input', 'profile-kelly-display', 'profile-kelly-fraction', 'profile-kelly-custom'].map(id => document.getElementById(id).value).concat(selectedProfileBooks()));
 }
 
 function updatePreferenceState() {
 	const dirty = preferenceValues() !== savedPreferenceValues;
+	const count = selectedProfileBooks().length;
+	document.getElementById('profile-books-count').textContent = count === profileBooks.length ? 'All books' : count + ' selected';
 	profileSave.disabled = savingPreferences || !dirty;
 	profileReset.disabled = savingPreferences || !dirty;
 	document.getElementById('odds-preview').textContent = document.getElementById('odds-format-select').value === 'decimal'
@@ -39,6 +63,9 @@ function updatePreferenceState() {
 
 function loadProfilePreferences() {
 	const metadata = CURR_USER?.metadata || {};
+	for (const input of profileBookList.querySelectorAll('input')) {
+		input.checked = !Array.isArray(metadata.sportsbooks) || metadata.sportsbooks.includes(input.value);
+	}
 	document.getElementById('profile-palette').value = EVPalette.normalize(metadata.palette);
 	EVPalette.reset(CURR_USER);
 	document.getElementById('state-select').value = (metadata.state || '').toUpperCase();
@@ -130,6 +157,12 @@ profileForm.addEventListener('submit', async event => {
 	try {
 		const unitSize = Number(document.getElementById('unit-size-input').value);
 		if (!Number.isSafeInteger(unitSize) || unitSize < 1) throw new Error('Enter a whole-dollar unit size of at least $1.');
+		const sportsbooks = selectedProfileBooks();
+		if (!sportsbooks.length) {
+			document.getElementById('my-sportsbooks').open = true;
+			profileBookList.querySelector('input').focus();
+			throw new Error('Select at least one sportsbook.');
+		}
 		const kellyDisplay = document.getElementById('profile-kelly-display').value;
 		if (!['units', 'dollars'].includes(kellyDisplay)) throw new Error('Choose units or dollars for Kelly amounts.');
 		const fraction = readKellyFractionFields(document.getElementById('profile-kelly-fraction'), document.getElementById('profile-kelly-custom'));
@@ -146,6 +179,8 @@ profileForm.addEventListener('submit', async event => {
 			mobile_dropdown_alignment: document.getElementById('mobile-dropdown-alignment-select').value === 'left' ? 'left' : 'right',
 			unit_size: unitSize, kelly_fraction: fraction, kelly_display: kellyDisplay
 		};
+		if (sportsbooks.length === profileBooks.length) delete metadata.sportsbooks;
+		else metadata.sportsbooks = sportsbooks;
 		savingPreferences = true;
 		profileFields.disabled = true;
 		updatePreferenceState();

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en" class="profile-root">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Best plays | +EV Sharps</title>
+  <meta name="description" content="Compare fresh player props and game lines across your sportsbooks, ranked by conservative expected value.">
+  <link rel="icon" href="/favicon.ico?v=20261208-4">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=20261208-4">
+  <link rel="manifest" href="/site.webmanifest?v=20261208-4">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="profile.css">
+  <link rel="stylesheet" href="best-plays.css">
+  <link rel="stylesheet" href="palette.css?v=20261211-2">
+  <script src="palette.js?v=20261211-2"></script>
+</head>
+<body class="profile-page plays-page">
+<div id="app">
+  <header id="header">
+    <div id="title"><a class="profile-brand" href="dashboard.html"><span>+EV</span> Sharps</a></div>
+    <div id="center-dropdown"><div class="select-wrapper"><select id="page-select" aria-label="Pages"></select></div></div>
+    <div id="auth-buttons"><button type="button" onclick="changePage('profile')">Profile</button></div>
+  </header>
+  <main id="profile-main">
+    <section id="best-plays" aria-label="Best plays"></section>
+    <footer id="bp-footer">
+      <details><summary>How plays are ranked</summary>
+        <p>We compare qualifying offers for the same game, selection, line and side. The best price after fees wins. The feed shows the price quoted by that book.</p>
+        <p>EV floor uses the more conservative reference estimates. It measures estimated value, not the chance of winning. Minimum odds apply while the reference prices hold.</p>
+        <p>Only published offers are compared. We hide stale quotes and games near kickoff or tipoff. Always check the current line and price.</p>
+      </details>
+      <a href="recommendations.html" id="bp-research">Full table &amp; performance ↗</a>
+      <a href="profile.html#my-sportsbooks" id="bp-profile">Edit my sportsbooks ↗</a>
+    </footer>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="shared.js"></script>
+<script src="auth.js"></script>
+<script src="recommendation-data.js"></script>
+<script src="best-plays.js"></script>
+</body>
+</html>

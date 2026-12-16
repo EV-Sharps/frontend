@@ -131,7 +131,7 @@ const FAQ = [
 	},
 	{
 		id: 'q-player-favorites', topic: 'using-tools', q: 'How do player stars and the watchlist work?',
-		answer: `<p>Sign in, then select the <strong>star beside a player</strong> on a prop page to add or remove that prop from your watchlist. Favorites are separate for each page and prop, so starring a player's doubles does not star their singles or total bases. A favorite on Dingers also stays separate from MLB Props.</p><p>Open the <a href="tracker.html">bet tracker</a> to see favorites from each page alongside your tracked bets.</p>`
+		answer: `<p>Sign in, then select the <strong>star beside a player</strong> on a prop page to add or remove that prop from your watchlist. Each game, prop, line and side has its own star. You can watch over 20.5 and over 21.5 separately. Future games stay on the list through game day. Cleanup starts at 5 a.m. Eastern the following day, with extra time for late games. A favorite on Dingers also stays separate from MLB Props.</p><p>Open the <a href="tracker.html">bet tracker</a> to see favorites from each page alongside your tracked bets.</p>`
 	},
 	{
 		id: 'q-download-csv', topic: 'using-tools', q: 'How do I download a CSV?',

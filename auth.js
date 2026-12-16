@@ -432,10 +432,12 @@ async function saveTableSettings() {
 function initExcluded() {
 	if (!CURR_USER) return;
 
-	let excluded = CURR_USER?.metadata?.[`${PAGE}-exclude`] || [];
+	const excluded = CURR_USER.metadata?.[`${PAGE}-exclude`];
+	const preferred = CURR_USER.metadata?.sportsbooks;
 	const checkboxes = document.querySelectorAll('#exclude-options input[type="checkbox"], #exclude-dd input[type="checkbox"]');
 	checkboxes.forEach(checkbox => {
-		checkbox.checked = excluded.includes(checkbox.value);
+		checkbox.checked = Array.isArray(excluded) ? excluded.includes(checkbox.value)
+			: Array.isArray(preferred) && !preferred.includes(checkbox.value.toLowerCase());
 	});
 	if (typeof syncExcludePicker === 'function') syncExcludePicker();
 }
@@ -462,6 +464,9 @@ async function saveExcludeHelper(key) {
 		data[`${key}-exclude`] = excluded;
 	}
 	const newData = { ...CURR_USER.metadata, ...data };
+	if (key === PAGE && document.getElementById('exclude-options')?.dataset.followProfile === 'true') {
+		delete newData[`${PAGE}-exclude`];
+	}
 	const { error: updateError } = await SB.from('profiles')
 		.update({
 			metadata: newData
@@ -472,10 +477,9 @@ async function saveExcludeHelper(key) {
 		saveStatus.textContent = "Error Saving";
 	} else {
 		saveStatus.textContent = "✅ Saved!";
+		CURR_USER.metadata = newData;
+		cacheProfile(CURR_USER);
 	}
-
-	CURR_USER.metadata = newData;
-	cacheProfile(CURR_USER);
 
   setTimeout(() => {
     saveStatus.textContent = '';
@@ -700,26 +704,82 @@ async function handleSession() {
 		await upsertProfile(session);
 		if (CURR_SESSION?.user?.id !== session.user.id) return;
 		if (finishAuthReturn(session)) return { redirected: true };
-		hydrateAfterProfileLoad();
+		await hydrateAfterProfileLoad();
 	}
+}
+
+// Keep the entire slate while a late game is still in progress. Most odds feeds
+// only publish starts, so allow at least six hours from the latest saved start.
+async function pruneSavedPlays() {
+	const user = CURR_USER, metadata = user?.metadata, userId = CURR_SESSION?.user?.id;
+	if (!metadata || !userId || typeof slateDay !== 'function') return false;
+	const all = [...(metadata.watchlist || []), ...(metadata.bets || [])];
+	const today = slateDay();
+	const dayOf = entry => entry.gameDay || entry.keepThrough || (['nfl','ncaaf'].includes(entry.sport) && /^\d{4}-\d\d-\d\d$/.test(entry.dt)
+		? new Date(Date.parse(entry.dt) + 7 * 86400000).toISOString().slice(0, 10) : entry.dt || entry);
+	const expired = new Set(all.map(dayOf).filter(day => typeof day === 'string' && day < today));
+	for (const entry of all) if (entry.gameStart > Date.now() - 6 * 3600000) expired.delete(dayOf(entry));
+	if (!expired.size) return false;
+	const leagues = new Set(all.filter(entry => expired.has(dayOf(entry))).map(entry => entry.sport)
+		.filter(sport => ['nfl','ncaaf','nba','nhl'].includes(sport)));
+	await Promise.all([...leagues].map(async sport => {
+		try {
+			const response = await fetch(API_BASE + '/api/' + sport + '-tracker', { signal: AbortSignal.timeout(4000), cache: 'no-store' });
+			if (!response.ok) return;
+			const board = await response.json();
+			for (const game of board.data || []) {
+				if (game.status?.state !== 'in') continue;
+				if (game.date) expired.delete(game.date);
+				if (game.start) expired.delete(slateDay(new Date(game.start)));
+			}
+		} catch (_) { /* Fall back to the overnight cutoff when the scoreboard is unavailable. */ }
+	}));
+	if (!expired.size || CURR_USER !== user || user.metadata !== metadata || CURR_SESSION?.user?.id !== userId) return false;
+	const keep = entry => !expired.has(dayOf(entry));
+	const next = { ...metadata, watchlist: (metadata.watchlist || []).filter(keep), bets: (metadata.bets || []).filter(keep) };
+	try {
+		const { error } = await SB.from('profiles').update({ metadata: next }).eq('id', userId);
+		if (error || CURR_USER !== user || user.metadata !== metadata || CURR_SESSION?.user?.id !== userId) return false;
+		user.metadata = next;
+		cacheProfile(user);
+		return true;
+	} catch (_) { return false; }
+}
+
+// Tabs can remain open past rollover. Read the latest profile before pruning
+// so a stale tab cannot discard a pick just saved on another device.
+let rolloverTimer;
+function schedulePlayRollover() {
+	if (rolloverTimer || typeof slateDay !== 'function' || !CURR_SESSION?.user?.id) return;
+	if (typeof renderCards !== 'function' && !['bets', 'tracker', 'dashboard'].includes(PAGE)) return;
+	const check = async () => {
+		const user = CURR_USER, saved = user?.metadata;
+		if (document.hidden || !saved || user.id !== CURR_SESSION?.user?.id) return;
+		const today = slateDay();
+		if (![...(saved.watchlist || []), ...(saved.bets || [])].some(e => (e.gameDay || e.keepThrough || e.dt) < today)) return;
+		if (PAGE === 'tracker') return fetchTrackerData({ refreshProfile: true });
+		try {
+			const { data, error } = await SB.from('profiles').select('metadata').eq('id', user.id).maybeSingle();
+			if (error || !data?.metadata || user !== CURR_USER || saved !== user.metadata) return;
+			user.metadata = data.metadata;
+			cacheProfile(user);
+			if (PAGE === 'dashboard') return renderDashboard();
+			await pruneSavedPlays();
+			refreshWatchlistStars();
+		} catch (_) { /* Retry when the tab is online again. */ }
+	};
+	rolloverTimer = setInterval(check, 5 * 60000);
+	document.addEventListener('visibilitychange', check);
 }
 
 // Re-applies anything that depends on a live (not cached) CURR_USER, once upsertProfile()
 // resolves. Safe/idempotent to call again after initPageData() already rendered defaults.
 function hydrateAfterProfileLoad() {
+	schedulePlayRollover();
 	if (typeof initOddsTableScale === 'function') initOddsTableScale();
 	if (typeof applyDevigWindowSize === 'function') applyDevigWindowSize();
-	if ((typeof renderCards === "function" || PAGE === "bets") && CURR_USER?.metadata) {
-		const today = new Date().toISOString().slice(0, 10);
-		const allWL = CURR_USER.metadata.watchlist || [];
-		const freshWL = allWL.filter(w => (w.dt || w) === today);
-		const allBets = CURR_USER.metadata.bets || [];
-		const freshBets = allBets.filter(b => b.dt === today);
-		CURR_USER.metadata = { ...CURR_USER.metadata, watchlist: freshWL, bets: freshBets };
-		if ((freshWL.length !== allWL.length || freshBets.length !== allBets.length) && CURR_SESSION) {
-			SB.from('profiles').update({ metadata: CURR_USER.metadata }).eq('id', CURR_SESSION.user.id);
-			cacheProfile(CURR_USER);
-		}
+	if (typeof renderCards === "function" || PAGE === "bets") {
+		pruneSavedPlays().then(changed => { if (changed) refreshWatchlistStars(); });
 	}
 	if (typeof initExcluded === "function") initExcluded();
 	// Refresh available presets without changing filters selected during this visit.
@@ -729,6 +789,9 @@ function hydrateAfterProfileLoad() {
 	if (typeof restoreSavedColumnOrder === "function") restoreSavedColumnOrder();
 	if (typeof restoreSharedColumnOrder === "function") restoreSharedColumnOrder();
 	if (typeof changeFilter === "function") changeFilter();
+	if (typeof restoreDashboardShortcut === 'function') restoreDashboardShortcut();
+	if (PAGE === 'best-plays' && typeof BestPlays !== 'undefined') BestPlays.connect();
+	if (PAGE === 'dashboard' && typeof renderDashboard === 'function') return renderDashboard();
 }
 
 function initPageData() {

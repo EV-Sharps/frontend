@@ -284,7 +284,7 @@ function bookContent(cell) {
 	return `<span></span>`;
 }
 
-let PREVIOUS_DATA = [];
+
 
 function sliceLogs(logs, interval) {
 	const start = Math.max(0, logs.length - interval);
@@ -627,6 +627,110 @@ async function openCardDetails(card, view, button) {
 	}
 }
 
+// Export only public card metrics. The page, account and personal stake never enter the canvas.
+function drawShareCard(card) {
+	const row = card.playerLinesData;
+	const canvas = document.createElement('canvas');
+	const logs = cardLogValues(row.logs).slice(-10);
+	canvas.width = 1080;
+	canvas.height = logs.length ? 1000 : 674;
+	const ctx = canvas.getContext('2d');
+	const white = '#f3f7ff', muted = '#a7bbd1', accent = '#60eac1';
+	function text(value, x, y, size, color = white, weight = 650, width = 948, align = 'left') {
+		ctx.fillStyle = color;
+		ctx.font = weight + ' ' + size + 'px system-ui, sans-serif';
+		ctx.textAlign = align;
+		ctx.fillText(String(value), x, y, width);
+	}
+	const bg = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+	bg.addColorStop(0, '#172d45');
+	bg.addColorStop(1, '#08111d');
+	ctx.fillStyle = bg;
+	ctx.fillRect(0, 0, canvas.width, canvas.height);
+	ctx.fillStyle = accent;
+	ctx.fillRect(0, 0, canvas.width, 10);
+	text('+EV Sharps', 60, 88, 42, accent, 800);
+	text(String(row.sport || SPORT || '').toUpperCase(), 1020, 88, 30, muted, 700, 420, 'right');
+	const player = row.player ? title(row.player) : card.querySelector('.player-name').textContent.trim();
+	const market = ['fb', '1st pts'].includes(row.prop) && row.under ? 'No First Basket'
+		: card.querySelector('.prop-content-stack').textContent.trim().replace(/\s+/g, ' ');
+	text(player, 60, 202, 71, white, 800);
+	text(market, 60, 272, 47, accent);
+	text(String(row.game || row.gameId || '').toUpperCase(), 60, 337, 32, muted);
+	const valid = n => n != null && n !== '' && Number.isFinite(Number(n));
+	const price = n => valid(n) && Math.abs(n) >= 100 ? oddsDisplay(plusFormatter(n)) : '—';
+	const metrics = [[row.book ? parseBook(row.book) : 'Odds', price(row.line)],
+		['Expected value', valid(row.ev) ? (Number(row.ev) > 0 ? '+' : '') + Number(row.ev).toFixed(1) + '%' : '—'],
+		['Fair value', price(row.fairVal)]];
+	metrics.forEach(([label, value], i) => {
+		const x = 60 + i * 325;
+		ctx.fillStyle = '#20374d';
+		ctx.beginPath();
+		ctx.roundRect(x, 388, 310, 167, 18);
+		ctx.fill();
+		text(label, x + 24, 443, 27, muted, 550, 262);
+		text(value, x + 24, 516, 52, i === 1 && Number(row.ev) > 0 ? accent : white, 750, 262);
+	});
+	if (logs.length) {
+		text('Last ' + logs.length + (logs.length === 1 ? ' game' : ' games'), 60, 642, 32);
+		text('Oldest to newest', 1020, 642, 25, muted, 500, 390, 'right');
+		const line = cardLogLine(row), under = row.historyUnder ?? row.under ?? (Number(row.ouIdx) === 1);
+		const high = Math.max(1, ...logs), low = Math.min(0, ...logs), step = 960 / logs.length;
+		const y = n => 851 - 137 * (n - low) / (high - low);
+		ctx.fillStyle = '#61748b';
+		ctx.fillRect(60, y(0), 960, 2);
+		logs.forEach((n, i) => {
+			const x = 60 + step * (i + 0.5), width = Math.min(67, step - 13);
+			ctx.fillStyle = line == null ? '#8fbef5' : n === line ? '#efc26a' : (under ? n < line : n > line) ? accent : '#f38a90';
+			ctx.fillRect(x - width / 2, Math.min(y(0), y(n)), width, Math.max(3, Math.abs(y(0) - y(n))));
+			text(n, x, n < 0 ? y(n) + 36 : y(n) - 13, 25, white, 600, width + 8, 'center');
+		});
+	}
+	text('EVSHARPS.COM', 60, canvas.height - 49, 25, accent, 800, 300);
+	text('Snapshot · ' + new Date().toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric',
+		hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }), 1020, canvas.height - 49, 25, muted, 500, 650, 'right');
+	canvas.setAttribute('aria-label', [player, market, ...metrics.map(item => item.join(' '))].join(', '));
+	return canvas;
+}
+
+function openCardShare(card) {
+	if (!card.playerLinesData || card.playerLinesData.blurred) return;
+	const dialog = document.createElement('dialog');
+	dialog.className = 'share-card-dialog';
+	dialog.setAttribute('aria-label', 'Share card');
+	dialog.innerHTML = `<form method="dialog"><strong>Share card</strong><button aria-label="Close preview">×</button></form>
+		<div class="share-card-actions"><a download="ev-sharps-card.png" hidden>Download PNG</a><button type="button" hidden>Share…</button></div>
+		<p role="status">Preparing image…</p>`;
+	const canvas = drawShareCard(card);
+	dialog.querySelector('form').after(canvas);
+	document.body.append(dialog);
+	const link = dialog.querySelector('a'), share = dialog.querySelector('button[type="button"]'), status = dialog.querySelector('p');
+	dialog.addEventListener('close', () => {
+		if (link.href) URL.revokeObjectURL(link.href);
+		dialog.remove();
+	}, { once: true });
+	dialog.addEventListener('keydown', event => { if (event.key === 'Escape') event.stopPropagation(); });
+	dialog.showModal();
+	canvas.toBlob(blob => {
+		if (!dialog.open) return;
+		if (!blob) { status.textContent = 'Could not create the image. Reopen the card and try again.'; return; }
+		link.href = URL.createObjectURL(blob);
+		link.hidden = false;
+		status.hidden = true;
+		const files = [new File([blob], link.download, { type: 'image/png' })];
+		if (!navigator.share || !navigator.canShare?.({ files })) return;
+		share.hidden = false;
+		share.onclick = async () => {
+			try { await navigator.share({ files }); }
+			catch (error) {
+				if (error.name === 'AbortError') return;
+				status.hidden = false;
+				status.textContent = 'Sharing unavailable. Download the PNG instead.';
+			}
+		};
+	}, 'image/png');
+}
+
 function createNewCard(rowData, uniqueId) {
 	const card = document.createElement('div');
 	card.className = 'data-card';
@@ -639,6 +743,11 @@ function createNewCard(rowData, uniqueId) {
 	header.addEventListener('click', (e) => {
 		const rowData = card.playerLinesData;
 		if (e.target.closest('.watchlist-star')) return;
+		if (e.target.closest('[data-card-share]')) {
+			e.stopPropagation();
+			openCardShare(card);
+			return;
+		}
 		const detailButton = e.target.closest('[data-card-detail]');
 		if (detailButton) {
 			e.preventDefault(); e.stopPropagation();
@@ -936,9 +1045,11 @@ function updateExistingCard(card, rowData) {
 		<strong style="font-size:0.85rem;">${rowData.teamTotal == null || rowData.teamTotal === "" || !Number.isFinite(Number(rowData.teamTotal)) ? "-" : Number(rowData.teamTotal).toFixed(2)}</strong>
 		<span style="opacity:0.85; font-size:0.72rem; white-space:nowrap;">Est. Team Goals</span>
 	</div>` : '';
-	const detailActions = rowData.player && !rowData.blurred ? `<div class="card-detail-actions" role="group" aria-label="Player price tools">
+	const detailActions = !rowData.blurred ? `<div class="card-detail-actions" role="group" aria-label="Card tools">
+		${rowData.player ? `
 		<button type="button" data-card-detail="movement" aria-haspopup="dialog"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 3v14h16M4 12l4-4 4 3 5-6"/></svg>Movement</button>
-		<button type="button" data-card-detail="depth" aria-haspopup="dialog"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4h14M3 8h9M3 12h12M3 16h6"/></svg>Order books</button>
+		<button type="button" data-card-detail="depth" aria-haspopup="dialog"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4h14M3 8h9M3 12h12M3 16h6"/></svg>Order books</button>` : ''}
+		<button type="button" data-card-share aria-haspopup="dialog"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V2m-4 4 4-4 4 4M3 10v7h14v-7"/></svg>Share</button>
 	</div><p class="card-detail-status" role="status" hidden></p>` : '';
 	const teamPoints = rowData.teamTotal;
 	const nbaTeamTotal = ["nba", "pts", "threes", "fb"].includes(PAGE)
@@ -1048,18 +1159,6 @@ function updateExistingCard(card, rowData) {
 	mountCardGameLogs(card);
 	collapsedBody.querySelector('.card-expanded')?.insertAdjacentHTML('beforeend', detailActions);
 
-	const liveMainId = liveNflMainIdentity(rowData);
-	const previousRow = PREVIOUS_DATA.find(d => liveMainId
-		? liveNflMainIdentity(d) === liveMainId
-		: `${d.player}-${d.prop}-${d.line}` === card.dataset.uniqueId);
-	if (previousRow && previousRow.ev !== rowData.ev) {
-		card.style.transition = 'none';
-		card.style.backgroundColor = 'rgba(100, 181, 246, 0.3)';
-		setTimeout(() => {
-			//card.style.transition = 'background-color 1s ease-out, transform 0.1s ease';
-			//card.style.backgroundColor = '';
-		}, 50);
-	}
 }
 
 function renderCards(data) {
@@ -1082,7 +1181,6 @@ function renderCards(data) {
 	container.innerHTML = "";
 
 	ALL_CARD_DATA = data;
-	PREVIOUS_DATA = data;
 	CURRENT_CARD_INDEX = 0;
 
 	loadMoreCards();

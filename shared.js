@@ -274,6 +274,7 @@ const PAGE_SECTIONS = [
 	{
 		key: "other", label: "🌐 Other",
 		pages: [
+			{ label: "Best plays", value: "best-plays", tier: "sharp" },
 			{ label: "🎯 Recommendations", value: "recommendations", tier: "sharp" },
 			{ label: "Sharp Money", value: "sharp-money", tier: "sharp" },
 			{ label: "Bonus Bet Hedges", value: "hedge", tier: "analyst" },
@@ -294,6 +295,7 @@ const PAGE_SECTIONS = [
 	{
 		key: "account", label: "👤",
 		pages: [
+			{ label: "My dashboard", value: "dashboard" },
 			{ label: "⭐ Watchlist/Bets", value: "tracker", tier: "sharp" },
 			{ label: "❓ FAQ", value: "faq" },
 			{ label: "👤 Profile", value: "profile" },
@@ -364,6 +366,51 @@ function pagePickerValue() {
 	return page;
 }
 
+function dashboardSearchHistory() {
+	if (!CURR_USER?.id) return [];
+	try {
+		const items = JSON.parse(sessionStorage.getItem('player-searches:' + CURR_USER.id) || '[]');
+		return Array.isArray(items) ? items : [];
+	} catch { return []; }
+}
+document.addEventListener('input', event => {
+	if (!event.target.matches('#player-search, .tabulator-col[tabulator-field="player"] input')) return;
+	const userId = CURR_USER?.id;
+	clearTimeout(event.target.searchSaveTimer);
+	event.target.searchSaveTimer = setTimeout(() => {
+		const query = event.target.value.trim().slice(0, 80);
+		if (!userId || userId !== CURR_USER?.id || query.length < 2) return;
+		const page = pagePickerValue();
+		const earlier = dashboardSearchHistory().filter(item => item.page !== page || item.query !== query);
+		try { sessionStorage.setItem('player-searches:' + userId, JSON.stringify([{ page, query }, ...earlier].slice(0, 8))); } catch {}
+	}, 650);
+});
+
+// Odds filters rewrite the URL during the first render. Read the shortcut before that happens.
+let pendingDashboardShortcut = window.location.hash?.slice(1);
+function restoreDashboardShortcut() {
+	if (!pendingDashboardShortcut || !TABLE || !RES || !CURR_USER?.id) return;
+	const shortcut = new URLSearchParams(pendingDashboardShortcut);
+	const preset = shortcut.get('savedFilter');
+	const search = shortcut.get('playerSearch');
+	if (preset) {
+		const index = getSavedFilterBuilders().findIndex(item => item.name === preset);
+		const select = document.getElementById('fb-saved-select');
+		if (index < 0 || !select) return;
+		select.value = String(index);
+		loadSavedFilterBuilder(index);
+	} else if (search) {
+		if (CURRENT_VIEW === 'mobile' && document.getElementById('player-search')) {
+			document.getElementById('player-search').value = search;
+			applyFilters();
+		} else if (TABLE.getColumn('player')) TABLE.setHeaderFilterValue('player', search);
+		else return;
+	} else return;
+	pendingDashboardShortcut = '';
+	if (location.hash) history.replaceState(history.state, '', location.pathname + location.search);
+}
+window.addEventListener('odds-rendered', restoreDashboardShortcut);
+
 function buildPagePicker() {
 	const selectEl = document.getElementById("page-select");
 	if (!selectEl || document.getElementById("page-picker-btn")) return;
@@ -418,6 +465,11 @@ function buildPagePicker() {
 	const reorderButton = panel.querySelector(".pp-reorder-toggle");
 	const tabs = [{ key: "favorites", label: "Favorites" }, ...PAGE_SECTIONS.map(section => ({ key: section.key, label: section.key === "account" ? "Account" : section.key === "other" ? "More" : cleanLabel(section.label) }))];
 	panel.querySelector("#page-picker-tabs").innerHTML = tabs.map(tab => `<button type="button" class="pp-tab" data-key="${tab.key}" aria-pressed="false">${tab.label}</button>`).join("");
+	const playsLink = document.createElement('a');
+	playsLink.className = 'pp-plays-link';
+	playsLink.href = getPageUrl('best-plays');
+	playsLink.textContent = 'Best plays ↗';
+	panel.querySelector('.pp-close').before(playsLink);
 
 	function updateReorderControls(enabled = panel.classList.contains("pp-reordering")) {
 		const canReorder = activeTab === "favorites" && !search.value.trim() && validFavorites().length > 1;
@@ -1484,8 +1536,11 @@ function watchlistProp(entry) {
 
 function watchlistPlayer(data, page = PAGE) {
 	const player = _normPlayer(data.player);
-	if (player || page !== "ncaab") return player;
-	// College game markets have no player; identify the selected team or matchup.
+	return player || (page === "ncaab" ? watchlistGamePlayer(data) : "");
+}
+
+function watchlistGamePlayer(data) {
+	// Game markets have no player. Identify the selected team or matchup.
 	const game = _normPlayer(data.game || data.gameId);
 	const teams = game.split(" @ ").map(team => team.trim());
 	if (teams.length !== 2 || teams.some(team => !team)) return "";
@@ -1535,7 +1590,7 @@ function watchlistQuote(data, page = PAGE, applyFees = true) {
 	if (!data || data.blurred) return null;
 	const { book, line } = displayedBestBookQuote(data, page, applyFees);
 	return sanitizeWatchlistQuote({ book, odds: line, handicap: data.handicap,
-		under: data.under, game: data.game });
+		under: data.under ?? (Number(data.ouIdx) === 1), game: data.game || data.gameId });
 }
 
 function watchlistQuoteFromStar(star) {
@@ -1544,27 +1599,68 @@ function watchlistQuoteFromStar(star) {
 	catch { return null; }
 }
 
-function watchlistMatches(entry, player, sport, page, prop = "") {
+// A slate rolls over at 5 a.m. Eastern, including on daylight saving transitions.
+const slateClock = new Intl.DateTimeFormat('en-CA', {
+	timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23'
+});
+function slateDay(time = Date.now()) {
+	const parts = Object.fromEntries(slateClock.formatToParts(time).map(p => [p.type, p.value]));
+	return new Date(Date.UTC(+parts.year, parts.month - 1, +parts.day - (parts.hour < 5 ? 1 : 0))).toISOString().slice(0, 10);
+}
+function watchTiming(row, times = typeof RES !== 'undefined' && RES?.times) {
+	if (row?.gameDay) return { gameDay: row.gameDay, gameStart: row.gameStart };
+	const start = row?.gameStart || times?.[row?.gameId] || times?.[row?.game] || row?.start;
+	const date = start || row?.gameDate || row?.dt || row?.date;
+	if (typeof date === 'string' && /^\d{4}-\d\d-\d\d$/.test(date)) return { gameDay: date };
+	const stamp = date ? new Date(typeof date === 'number' && date < 1e11 ? date * 1000 : date).getTime() : NaN;
+	return Number.isFinite(stamp) ? { gameStart: stamp, gameDay: slateDay(stamp) } : {};
+}
+function watchSelection(row) {
+	if (!row) return null;
+	return { game: row.game || row.gameId || '', handicap: watchlistQuoteNumber(row.handicap),
+		under: row.under ?? (Number(row.ouIdx) === 1), ...watchTiming(row) };
+}
+function savedPlayTiming(row, sport) {
+	const timing = watchTiming(row);
+	if (timing.gameDay) return timing;
+	// Undated football feeds can list next week's slate.
+	return { keepThrough: slateDay(Date.now() + (['nfl', 'ncaaf'].includes(sport) ? 7 : 0) * 86400000) };
+}
+function sameWatchLine(a, b) {
+	if (!a || !b) return true;
+	return (!a.game || !b.game || _normPlayer(String(a.game)) === _normPlayer(String(b.game)))
+		&& (!a.gameDay || !b.gameDay || a.gameDay === b.gameDay)
+		&& watchlistQuoteNumber(a.handicap) === watchlistQuoteNumber(b.handicap)
+		&& !!a.under === !!b.under;
+}
+function watchKey(player, sport, page, prop, selection) {
+	return JSON.stringify([page, sport, player, prop, selection?.game, selection?.gameDay, selection?.handicap, selection?.under]);
+}
+function watchlistMatches(entry, player, sport, page, prop = "", selection = null) {
 	return _normPlayer(entry.player ?? entry) === _normPlayer(player)
 		&& (!entry.sport || !sport || watchlistSport(entry.sport) === watchlistSport(sport))
 		&& watchlistPage(entry) === page
-		&& watchlistProp(entry) === watchlistProp({ page, prop });
+		&& watchlistProp(entry) === watchlistProp({ page, prop })
+		&& sameWatchLine(entry.quote || entry.selection, selection)
+		&& (!entry.gameDay || !selection?.gameDay || entry.gameDay === selection.gameDay);
 }
 
-function isWatchlisted(player, sport = SPORT, page = PAGE, prop = "") {
+function isWatchlisted(player, sport = SPORT, page = PAGE, prop = "", selection = null) {
 	const p = _normPlayer(player);
 	sport = watchlistSport(sport);
 	if (!p) return false;
-	return (CURR_USER?.metadata?.watchlist || []).some(w => watchlistMatches(w, p, sport, page, prop));
+	return (CURR_USER?.metadata?.watchlist || []).some(w => watchlistMatches(w, p, sport, page, prop, selection));
 }
 
-function isTracked(player, sport = SPORT) {
+function isTracked(player, sport = SPORT, page, prop, selection) {
 	const p = _normPlayer(player);
 	sport = watchlistSport(sport);
 	if (!p) return false;
 	return (CURR_USER?.metadata?.bets || []).some(b => {
 		const bp = _normPlayer(b.player);
-		return bp && (!b.sport || !sport || b.sport === sport) && (p.includes(bp) || bp.includes(p));
+		return bp === p && (!b.sport || !sport || b.sport === sport)
+			&& (!page || !b.page || b.page === page) && (!prop || !b.prop || b.prop === prop)
+			&& (!selection || sameWatchLine(b, selection));
 	});
 }
 
@@ -1580,14 +1676,17 @@ let watchlistStatusTimer;
 
 function updateWatchlistStar(star) {
 	const { player, sport, page = PAGE, prop = "" } = star.dataset;
-	const watched = isWatchlisted(player, sport, page, prop);
-	const tracked = isTracked(player, sport);
+	const selection = JSON.parse(star.dataset.selection || "null");
+	const watched = isWatchlisted(player, sport, page, prop, selection);
+	const tracked = isTracked(player, sport, page, prop, selection);
 	const signedIn = !!(CURR_USER && CURR_SESSION);
 	star.textContent = watched || tracked ? "★" : "☆";
-	star.style.color = _starColor(player, sport, page, prop);
-	star.disabled = !signedIn || pendingWatchlistPlayers.has(JSON.stringify([page, sport, player, prop]));
+	star.style.color = watched ? '#f59e0b' : tracked ? '#3b82f6' : '#6b7280';
+	star.disabled = !signedIn || pendingWatchlistPlayers.has(watchKey(player, sport, page, prop, selection));
 	star.title = !signedIn ? "Sign in to add to your watchlist" : watched ? "Remove from watchlist" : tracked ? "In tracker; add to watchlist" : "Add to watchlist";
-	star.setAttribute("aria-label", `${star.title}: ${player}${prop ? ` ${convertProp(prop)}` : ""}`);
+	const line = selection?.handicap == null || /(?:^|_)ml$/.test(prop) ? '' : /(?:^|_)spread$/.test(prop)
+		? ' ' + addPlus(selection.handicap) : ' ' + (selection.under ? 'under ' : 'over ') + selection.handicap;
+	star.setAttribute("aria-label", `${star.title}: ${player}${prop ? ` ${convertProp(prop)}` : ""}${line}`);
 	star.setAttribute("aria-pressed", String(watched));
 }
 
@@ -1595,8 +1694,8 @@ function refreshWatchlistStars() {
 	document.querySelectorAll('.watchlist-star[data-player]').forEach(updateWatchlistStar);
 }
 
-function createWatchlistStar(data, { row = null, quotePage = PAGE, applyFees = true } = {}) {
-	const player = watchlistPlayer(data);
+function createWatchlistStar(data, { row = null, sourcePage = PAGE, quotePage = sourcePage, applyFees = true } = {}) {
+	const player = watchlistPlayer(data, sourcePage);
 	if (!player || data.prop === "separator") return null;
 	const star = document.createElement("button");
 	star.type = "button";
@@ -1604,11 +1703,12 @@ function createWatchlistStar(data, { row = null, quotePage = PAGE, applyFees = t
 	star.dataset.player = player;
 	star.dataset.sport = watchlistSport(data.sport || SPORT);
 	star.dataset.team = data.team || "";
-	star.dataset.page = PAGE;
-	star.dataset.prop = watchlistProp({ page: PAGE, prop: data.prop });
+	star.dataset.page = sourcePage;
+	star.dataset.prop = watchlistProp({ page: sourcePage, prop: data.prop });
 	star.dataset.quote = JSON.stringify(watchlistQuote(data, quotePage, applyFees));
+	star.dataset.selection = JSON.stringify(watchSelection(data));
 	star.watchlistRow = row;
-	star.setAttribute("onclick", "toggleWatchlist(event, this.dataset.player, this.dataset.sport, this.dataset.team, this.dataset.page, this.dataset.prop, watchlistQuoteFromStar(this))");
+	star.setAttribute("onclick", "toggleWatchlist(event, this.dataset.player, this.dataset.sport, this.dataset.team, this.dataset.page, this.dataset.prop, watchlistQuoteFromStar(this), JSON.parse(this.dataset.selection))");
 	updateWatchlistStar(star);
 	return star;
 }
@@ -1652,13 +1752,14 @@ function showWatchlistError() {
 	watchlistStatusTimer = setTimeout(() => { status.hidden = true; }, 5000);
 }
 
-function toggleWatchlist(e, player, sport = SPORT, team = "", page = PAGE, prop = "", quote = null) {
+function toggleWatchlist(e, player, sport = SPORT, team = "", page = PAGE, prop = "", quote = null, selection = quote) {
 	e?.stopPropagation();
 	const p = _normPlayer(player);
 	sport = watchlistSport(sport);
 	prop = watchlistProp({ page, prop });
 	if (!p || !CURR_USER || !CURR_SESSION) return Promise.resolve(false);
-	const key = JSON.stringify([page, sport || "", p, prop]);
+	selection = selection && { ...selection };
+	const key = watchKey(p, sport, page, prop, selection);
 	if (pendingWatchlistPlayers.has(key)) return Promise.resolve(false);
 	const userId = CURR_SESSION.user.id;
 	// Copy now: an odds refresh while another star is saving must not change this price.
@@ -1670,10 +1771,11 @@ function toggleWatchlist(e, player, sport = SPORT, team = "", page = PAGE, prop 
 		try {
 			if (CURR_SESSION?.user?.id !== userId) return false;
 			const watchlist = [...(CURR_USER.metadata?.watchlist || [])];
-			const idx = watchlist.findIndex(w => watchlistMatches(w, p, sport, page, prop));
+			const idx = watchlist.findIndex(w => watchlistMatches(w, p, sport, page, prop, selection));
 			if (idx >= 0) watchlist.splice(idx, 1);
 			else watchlist.push({ player: p, sport, team, page, prop,
-				...(savedQuote ? { quote: savedQuote } : {}), dt: new Date().toISOString().slice(0, 10) });
+				...(savedQuote ? { quote: savedQuote } : { selection }), ...savedPlayTiming(selection, sport),
+				dt: new Date().toISOString().slice(0, 10) });
 			const metadata = { ...(CURR_USER.metadata || {}), watchlist };
 			const { error } = await SB.from('profiles').update({ metadata }).eq('id', userId);
 			if (error) throw error;
@@ -8057,7 +8159,8 @@ async function saveFilterBuilder() {
 	const config = readFilterBuilderFromDOM();
 	const saved = [...getSavedFilterBuilders()];
 	const idx = saved.findIndex(f => f.name === name);
-	if (idx >= 0) saved[idx] = { name, config }; else saved.push({ name, config });
+	const entry = { name, config, page: pagePickerValue() };
+	if (idx >= 0) saved[idx] = entry; else saved.push(entry);
 
 	const metadata = { ...CURR_USER.metadata, [`${PAGE}-savedFilters`]: saved };
 	if (status) status.textContent = "Saving...";

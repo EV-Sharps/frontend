@@ -1827,6 +1827,15 @@ html.odds-app #app > main { min-height: 0; }
 }
 
 .book-odd-heading { display: flex; align-items: center; justify-content: center; gap: 3px; min-height: 24px; }
+.share-card-dialog { box-sizing: border-box; width: min(94vw, 510px); max-height: 94dvh; margin: auto; padding: 14px; border: 1px solid #40536a; border-radius: 14px; background: var(--bg-secondary, #152131); color: var(--text, #eef6ff); }
+.share-card-dialog::backdrop { background: #030912c9; }
+.share-card-dialog canvas { display: block; width: 100%; max-height: 66dvh; object-fit: contain; }
+.share-card-dialog form, .share-card-actions { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.share-card-dialog form { margin-bottom: 10px; }
+.share-card-dialog form button { width: 40px; height: 40px; background: transparent; font-size: 24px; border: 0; color: inherit; }
+.share-card-actions { justify-content: flex-end; margin-top: 14px; }
+.share-card-actions a, .share-card-actions button { padding: 12px 16px; border: 0; border-radius: 8px; background: #60eac1; font: 650 13px system-ui; color: #08111d; text-decoration: none; }
+.share-card-dialog [hidden] { display: none; }
 .card-detail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 5px 8px; background: #1b222b; border-top: 1px solid #323e4d; }
 .card-detail-actions button { display: inline-flex; justify-content: center; align-items: center; gap: 5px; min-height: 28px; padding: 4px 9px; border: 1px solid #40536a; border-radius: 5px; background: #203044; color: #d9e9f9; font: 11px/1.2 Inter, system-ui, sans-serif; cursor: pointer; }
 .card-detail-actions button:hover { background: #2c435d; }
@@ -3827,6 +3836,12 @@ header.page-picker-header #account-link { margin-inline-start: auto; }
 	padding: 10px 14px 8px 16px;
 }
 #page-picker-panel .pp-heading > div { min-width: 0; }
+#page-picker-panel .pp-plays-link {
+	display: inline-flex; align-items: center; flex-shrink: 0; margin-left: auto;
+	min-height: 36px; font-size: 13px; font-weight: 600; text-decoration: none;
+	color: var(--palette-accent, #9bd0ff);
+}
+#page-picker-panel .pp-plays-link:hover { text-decoration: underline; }
 #page-picker-panel .pp-heading strong { display: block; color: #f0f5fb; font-size: 14px; font-weight: 650; line-height: 1.4; }
 #page-picker-panel .pp-context { display: block; margin-top: 3px; color: #96abc1; font-size: 12px; overflow-wrap: anywhere; }
 #page-picker-panel .pp-tier-note { display: block; margin-top: 4px; color: #a7b8ca; font-size: 11px; line-height: 1.5; }

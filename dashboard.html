@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en" class="profile-root">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="robots" content="noindex">
+	<title>My dashboard | +EV Sharps</title>
+	<link rel="icon" href="/favicon.ico?v=20261208-4">
+	<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=20261208-4">
+	<link rel="manifest" href="/site.webmanifest?v=20261208-4">
+	<link rel="stylesheet" href="style.css">
+	<link rel="stylesheet" href="profile.css">
+	<link rel="stylesheet" href="dashboard.css">
+	<link rel="stylesheet" href="best-plays.css">
+	<link rel="stylesheet" href="palette.css?v=20261211-2">
+	<script src="palette.js?v=20261211-2"></script>
+	<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body class="profile-page dashboard-page">
+<div id="app">
+	<header id="header">
+		<div id="title"><a class="profile-brand" href="dingers.html"><span>+EV</span> Sharps</a></div>
+		<div id="center-dropdown"><div class="select-wrapper"><select id="page-select" aria-label="Pages"></select></div></div>
+		<div id="auth-buttons"><button type="button" onclick="changePage('profile')">Profile</button></div>
+	</header>
+	<main id="profile-main">
+		<div class="profile-heading"><div><p class="profile-eyebrow" id="dash-date"></p><h1>My dashboard</h1></div></div>
+		<section id="dash-status" class="profile-panel profile-empty" role="status">Loading your dashboard…</section>
+		<div id="dash-content" hidden>
+			<section id="best-plays" aria-label="Best plays" hidden></section>
+			<section class="profile-panel dash-panel">
+				<div class="dash-heading"><h2>Favorite pages</h2><button type="button" onclick="event.stopPropagation(); document.getElementById('page-picker-btn').click()">Browse pages ↗</button></div>
+				<div id="dash-favorites"></div>
+			</section>
+			<div class="profile-layout">
+				<div class="dash-column">
+					<section class="profile-panel dash-panel">
+						<div class="dash-heading"><h2>Watchlist <span id="dash-count"></span></h2><a href="tracker.html">Open tracker ↗</a></div>
+						<div id="dash-plays"></div>
+					</section>
+					<section class="profile-panel dash-panel"><div class="dash-heading"><h2>Tracked bets</h2></div><div id="dash-bets"></div></section>
+				</div>
+				<div class="dash-column">
+					<section class="profile-panel dash-panel"><div class="dash-heading"><h2>Saved filters</h2></div><div id="dash-presets"></div></section>
+					<section class="profile-panel dash-panel"><div class="dash-heading"><h2>Recent searches</h2><button id="dash-clear" type="button">Clear</button></div><div id="dash-recent"></div></section>
+					<section class="profile-panel dash-panel"><div class="dash-heading"><h2>My defaults</h2><a href="profile.html">Edit ↗</a></div><p id="dash-defaults"></p></section>
+				</div>
+			</div>
+		</div>
+	</main>
+</div>
+<script src="shared.js"></script>
+<script src="auth.js"></script>
+<script src="recommendation-data.js"></script>
+<script src="best-plays.js"></script>
+<script src="dashboard.js"></script>
+</body>
+</html>

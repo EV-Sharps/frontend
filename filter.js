@@ -419,6 +419,18 @@ function initExcludePicker() {
 	header.innerHTML = `<div class="exclude-heading"><strong>Exclude books</strong><span class="exclude-summary" role="status"></span></div>
 		<p>Checked books are left out of best-price picks.</p>
 		<div class="chkdd-actions"><button type="button" data-act="all">Exclude all</button><button type="button" data-act="none">Clear</button></div>`;
+	const follow = document.createElement('button');
+	follow.type = 'button';
+	follow.textContent = 'Use profile';
+	follow.title = 'Restore My sportsbooks. Save choices to keep following the profile.';
+	follow.onclick = () => {
+		const preferred = CURR_USER?.metadata?.sportsbooks;
+		for (const input of boxes) input.checked = Array.isArray(preferred) && !preferred.includes(input.value.toLowerCase());
+		menu.dataset.followProfile = 'true';
+		syncExcludePicker();
+		changeFilter();
+	};
+	header.querySelector('.chkdd-actions').append(follow);
 	const list = document.createElement('div');
 	list.className = 'exclude-list';
 	const names = { fd: 'FanDuel', dk: 'DraftKings', b365: 'bet365', espn: 'theScore Bet', hr: 'Hard Rock', hr_az: 'Hard Rock (AZ)', hr_oh: 'Hard Rock (OH)' };
@@ -478,6 +490,7 @@ function initExcludePicker() {
 initExcludePicker();
 
 function togglePredictionMarkets() {
+	delete menu.dataset.followProfile;
 	const predBoxes = boxes.filter(input => PREDICTION_MARKET_BOOKS.includes(input.value));
 	const allChecked = predBoxes.every(b => b.checked);
 	predBoxes.forEach(b => { b.checked = !allChecked; });
@@ -500,6 +513,7 @@ if (menu) {
 		if (menu.style.display === 'block' && !menu.contains(e.target)) closeMenu();
 	});
 	boxes.forEach(b => b.addEventListener('change', () => {
+		delete menu.dataset.followProfile;
 		syncExcludePicker();
 		changeFilter();
 	}));
@@ -507,6 +521,7 @@ if (menu) {
 	menu.addEventListener('click', (e) => {
 		const act = e.target.closest('button')?.dataset.act;
 		if (!act) return;
+		delete menu.dataset.followProfile;
 		const state = act === 'all';
 		boxes.forEach(b => b.checked = state);
 		syncExcludePicker();

@@ -1,0 +1,152 @@
+/* Mobile-first shortlist with the same surfaces and palette as My dashboard. */
+#best-plays, #bp-sheet, #bp-nav {
+  --bp-line: var(--profile-line);
+  --bp-ink: var(--palette-text, #f1f5fa);
+  --bp-blue: var(--profile-blue);
+  --bp-note: var(--profile-muted);
+  --bp-good: #6ce1b7;
+  --bp-tint: color-mix(in srgb, var(--bp-blue) 9%, var(--profile-panel));
+  color: var(--bp-ink);
+  font: 14px/1.35 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.plays-page #profile-main { max-width: 960px; padding-top: 28px; }
+#best-plays { --pad: 20px; --star: 56px; min-width: 0; }
+#best-plays svg, #bp-nav svg, #bp-sheet svg { height: 20px; width: 20px; flex: none; }
+#best-plays button, #bp-nav button, #bp-sheet button, #best-plays select {
+  font: inherit; color: inherit; cursor: pointer; background: none; border: 0; padding: 0; border-radius: 0;
+}
+#best-plays button:disabled { cursor: default; opacity: .65; }
+#best-plays :focus-visible, #bp-nav :focus-visible, #bp-sheet :focus-visible { outline: 2px solid var(--bp-blue); outline-offset: -2px; }
+#best-plays a, #bp-sheet a, #bp-footer a { color: var(--profile-blue); text-decoration: none; font-weight: 600; }
+#best-plays a:hover, #bp-sheet a:hover, #bp-footer a:hover { text-decoration: underline; }
+#best-plays .bp-heading, #bp-sheet .bp-sheet-head, #bp-sheet .bp-title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#best-plays .bp-heading { margin-bottom: 16px; }
+#best-plays #bp-title { display: block; font-size: 34px; font-weight: 760; letter-spacing: -1.1px; text-align: left; line-height: 1.2; margin: 0; }
+#best-plays #bp-refresh, #best-plays #bp-all { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; color: var(--bp-blue); font-size: 13px; font-weight: 600; }
+#bp-refresh span { color: var(--bp-note); }
+#bp-refresh:disabled svg { opacity: .5; }
+#bp-controls { display: grid; grid-template-columns: repeat(3,minmax(0,180px)) 44px; gap: 8px; margin-bottom: 10px; }
+#bp-extra { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
+#best-plays select, #best-plays #bp-filter, #best-plays #bp-more {
+  min-width: 0; min-height: 44px; padding: 0 12px; font-size: 14px; font-weight: 600;
+  background: var(--profile-panel); border: 1px solid var(--bp-line); border-radius: 10px;
+}
+#best-plays #bp-filter { display: grid; place-content: center; }
+#best-plays #bp-filter[aria-expanded="true"], #best-plays #bp-filter.bp-selected, #best-plays select.bp-selected {
+  color: var(--bp-blue); background: var(--bp-tint); border-color: color-mix(in srgb,var(--bp-blue) 48%,var(--bp-line));
+}
+#best-plays #bp-reset { min-height: 44px; color: var(--bp-blue); padding: 0 6px; font-size: 13px; }
+#bp-status { padding: 14px 0; line-height: 1.6; color: var(--bp-note); }
+#bp-note { font-size: 12px; margin: 4px 0 8px; font-weight: 550; color: var(--bp-blue); }
+.bp-grid { display: grid; grid-template-columns: minmax(0,1.5fr) minmax(0,1fr) minmax(120px,.85fr) minmax(96px,.65fr); align-items: center; }
+#bp-columns { padding: 8px var(--star) 9px var(--pad); color: var(--bp-note); font-size: 12px; font-weight: 600; }
+#bp-columns span:nth-last-child(-n+2) { text-align: right; }
+#bp-list:not(:empty) { overflow: hidden; background: var(--profile-panel); border: 1px solid var(--bp-line); border-radius: 14px; }
+.bp-row { display: grid; grid-template-columns: minmax(0,1fr) var(--star); align-items: stretch; }
+.bp-row + .bp-row { border-top: 1px solid var(--bp-line); }
+#best-plays .bp-open { min-height: 85px; padding: 11px 0 11px var(--pad); text-align: left; width: 100%; }
+@media(hover:hover) { .bp-row:has(.bp-open:hover) { background: var(--bp-tint); } }
+.bp-open > span { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.bp-open .bp-selection { padding-right: 5px; }
+.bp-open time { white-space: nowrap; }
+.bp-open .bp-selection small { display: none; }
+.bp-open strong { font-size: 16px; font-weight: 700; letter-spacing: -.3px; }
+.bp-open .bp-quote, .bp-open .bp-edge { justify-items: end; text-align: right; }
+.bp-quote > span, #bp-sheet .bp-offer a { display: inline-flex; align-items: center; gap: 5px; }
+.bp-quote > span { font-size: 13px; }
+.bp-quote img, #bp-sheet .bp-offer img { vertical-align: middle; object-fit: contain; border-radius: 3px; }
+.bp-quote img { max-width: 20%; }
+.bp-open .bp-edge strong, #bp-sheet .bp-highlight strong, #bp-sheet .bp-stats > :first-child strong { color: var(--bp-good); }
+#best-plays small, #bp-sheet small { font-size: 12px; color: var(--bp-note); font-weight: 450; }
+#best-plays .bp-star, #bp-sheet .bp-star { color: var(--bp-note) !important; min-height: 44px; min-width: 44px; font: 25px/1 system-ui,sans-serif; }
+#best-plays .bp-star[aria-pressed=true], #bp-sheet .bp-star[aria-pressed=true] { color: #ffc65c !important; }
+#best-plays #bp-more { display: block; width: 100%; margin-top: 12px; color: var(--bp-blue); }
+#bp-footer { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 24px; margin: 22px 0 28px; font-size: 13px; color: var(--profile-muted); }
+#bp-footer summary { cursor: pointer; font-weight: 600; }
+#bp-footer details[open] { flex-basis: 100%; }
+#bp-footer p, #bp-sheet p.bp-help { color: var(--profile-muted); line-height: 1.6; margin-top: 8px; font-size: 13px; }
+.dashboard-page #best-plays { border: 1px solid var(--bp-line); border-radius: 12px; background: var(--profile-panel); overflow: hidden; }
+.dashboard-page #best-plays .bp-heading { padding: 8px var(--pad) 0; margin: 0; }
+.dashboard-page #best-plays #bp-title { font-size: 18px; letter-spacing: -.3px; }
+.dashboard-page #best-plays #bp-all { font-size: 13px; }
+.dashboard-page #bp-status, .dashboard-page #bp-note { margin: 0; padding-inline: var(--pad); }
+.dashboard-page #bp-note { font-size: 12px; font-weight: 500; color: var(--bp-note); }
+.dashboard-page #bp-list:not(:empty) { border-radius: 0; border: 0; border-top: 1px solid var(--bp-line); }
+#bp-sheet {
+  padding: 0; margin: auto; max-height: min(92dvh,850px); width: min(480px,94vw); max-width: 100%;
+  overscroll-behavior: contain; border: 1px solid var(--bp-line); border-radius: 20px; background: var(--profile-panel);
+  box-shadow: 0 20px 72px #0007; text-align: left;
+}
+html:has(#bp-sheet[open]) { overflow: hidden; }
+#bp-sheet::backdrop { background: rgb(2 8 17 / 70%); }
+#bp-sheet .bp-sheet-head { position: sticky; top: 0; padding: 5px 9px 5px 20px; background: var(--profile-panel); color: var(--bp-blue); font-size: 12px; font-weight: 600; }
+#bp-sheet #bp-close { min-width: 44px; min-height: 44px; display: grid; place-content: center; color: var(--bp-ink); }
+#bp-body { padding: 0 20px calc(24px + env(safe-area-inset-bottom)); overflow-wrap: anywhere; }
+#bp-sheet h2 { display: block; font-size: 23px; text-align: left; font-weight: 730; margin: 0 0 4px; letter-spacing: -.6px; }
+#bp-sheet h3 { font-size: 15px; font-weight: 650; margin: 20px 0 8px; }
+#bp-sheet .bp-stats { display: grid; grid-template-columns: repeat(3,1fr); gap: 5px; padding: 14px 10px; margin-top: 16px; border-radius: 10px; background: var(--profile-bg); text-align: center; }
+#bp-sheet .bp-stats strong { display: block; font-size: 17px; margin-top: 3px; }
+#bp-sheet .bp-offer { display: grid; grid-template-columns: minmax(0,1fr) auto auto; align-items: center; gap: 18px; border-top: 1px solid var(--bp-line); padding: 11px 0; }
+#bp-sheet .bp-offer img { margin-right: 4px; }
+#bp-sheet .bp-offer small { display: block; margin-top: 3px; }
+#bp-sheet .bp-offer-right { text-align: right; }
+.bp-refs { display: flex; flex-wrap: wrap; gap: 5px 16px; color: var(--bp-note); font-size: 13px; }
+.bp-refs b { color: var(--bp-ink); font-weight: 600; }
+#bp-sheet .bp-action { display: block; background: var(--bp-blue); color: var(--profile-bg); font-weight: 700; text-align: center; padding: 14px; border-radius: 10px; margin-top: 20px; }
+.bp-mobile-time { display: none; }
+@media(min-width:761px) {
+  #bp-nav { display: flex; align-items: center; gap: 20px; }
+  #bp-nav a { display: inline-flex; align-items: center; gap: 6px; min-height: 42px; font-size: 14px; font-weight: 600; text-decoration: none; color: var(--bp-note); }
+  #bp-nav [aria-current], #bp-nav a:hover { color: var(--bp-blue); }
+  #bp-nav #bp-pages { display: none; }
+}
+@media(max-width:760px) {
+  .bp-mobile-time { display: inline; }
+  .profile-page.plays-page #header { padding: 10px 14px; gap: 8px; }
+  .plays-page #header .profile-brand { font-size: 16px; gap: 4px; }
+  .plays-page #profile-main { width: 100%; padding: 10px 0 0; }
+  .dashboard-page #profile-main, .plays-page #profile-main { padding-bottom: calc(82px + env(safe-area-inset-bottom)); }
+  #best-plays { --pad: 14px; --star: 46px; }
+  .plays-page .bp-heading, .plays-page #bp-controls, .plays-page #bp-extra, .plays-page #bp-note, .plays-page #bp-status, #bp-footer { margin-inline: var(--pad, 14px); }
+  #best-plays .bp-heading { margin-bottom: 6px; }
+  #best-plays #bp-title { font-size: 26px; }
+  #bp-controls { grid-template-columns: 1.08fr 1fr .94fr 44px; gap: 6px; margin-bottom: 6px; }
+  #best-plays select { padding: 0 5px; font-size: 13px; }
+  #best-plays #bp-refresh { font-size: 12px; }
+  #bp-list:not(:empty) { border-radius: 0; border-width: 1px 0; }
+  #bp-columns { padding-block: 6px 8px; }
+  .bp-grid { grid-template-columns: minmax(0,1fr) 91px 67px; }
+  .bp-grid .bp-match-col, .bp-open .bp-edge small { display: none; }
+  .bp-open .bp-selection small { display: block; }
+  #best-plays .bp-open { min-height: 90px; padding-block: 12px; }
+  .bp-open .bp-selection { font-size: 13px; }
+  .bp-open strong { font-size: 15px; }
+  #best-plays small, #bp-columns { font-size: 11.5px; }
+  .bp-open .bp-edge { align-self: start; padding-top: 2px; }
+  .bp-quote > span { font-size: 12px; gap: 4px; }
+  #bp-sheet { margin: auto auto 0; width: 100%; border-radius: 20px 20px 0 0; border-width: 1px 0 0; }
+  #bp-nav { display: grid; grid-template-columns: repeat(4,1fr); position: fixed; z-index: 90; bottom: 0; left: 0; right: 0; padding: 5px 0 calc(5px + env(safe-area-inset-bottom)); background: var(--profile-panel); border-top: 1px solid var(--bp-line); }
+  #bp-nav a, #bp-nav button { display: grid; justify-items: center; align-content: center; gap: 4px; color: var(--bp-note); text-decoration: none; min-height: 51px; font-size: 12px; font-weight: 560; }
+  #bp-nav [aria-current] { color: var(--bp-blue); font-weight: 700; }
+  #bp-nav [aria-current] svg { stroke-width: 2.5; }
+  #watchlist-status { bottom: calc(68px + env(safe-area-inset-bottom)); }
+}
+@media(max-width:420px) {
+  .dashboard-page #profile-main { width: calc(100% - 20px); }
+  .dashboard-page #best-plays { --pad: 10px; --star: 44px; }
+  .dashboard-page .bp-grid { grid-template-columns: minmax(0,1fr) 80px 61px; }
+  .dashboard-page .bp-quote img { display: none; }
+  #bp-sheet .bp-offer { gap: 10px; }
+}
+@media(max-width:370px) {
+  #best-plays { --pad: 9px; --star: 44px; }
+  #best-plays .bp-grid { grid-template-columns: minmax(0,1fr) 72px 57px; }
+  #best-plays strong { font-size: 14px; }
+  #best-plays small, #bp-columns { font-size: 11px; }
+  #best-plays select { padding: 0 2px; font-size: 12px; }
+  #bp-controls { gap: 4px; }
+  .bp-quote img { display: none; }
+  #bp-sheet .bp-sheet-head { padding-left: 14px; }
+  #bp-body { padding-inline: 14px; }
+}

@@ -509,21 +509,7 @@
 
 		// ── Metadata ─────────────────────────────────────────────────────
 		function loadBetsFromMetadata() {
-			const today = new Date().toISOString().slice(0, 10);
-			const all = CURR_USER?.metadata?.bets || [];
-			BETS = all.filter(b => b.dt === today);
-			if (BETS.length !== all.length) persistBets();
-		}
-
-		async function loadWatchlistFromMetadata() {
-			if (!CURR_USER?.metadata?.watchlist) return;
-			const today = new Date().toISOString().slice(0, 10);
-			const all = CURR_USER.metadata.watchlist;
-			const fresh = all.filter(w => (w.dt ?? w) === today);
-			if (fresh.length !== all.length) {
-				CURR_USER.metadata = { ...CURR_USER.metadata, watchlist: fresh };
-				if (CURR_SESSION) await SB.from('profiles').update({ metadata: CURR_USER.metadata }).eq('id', CURR_SESSION.user.id);
-			}
+			BETS = [...(CURR_USER?.metadata?.bets || [])];
 		}
 
 		function clearAllBets() {
@@ -556,7 +542,8 @@
 		}
 
 		function trackerQuoteMatches(quote, row) {
-			return (!quote.game || quote.game === row.game)
+			return (!quote.gameDay || !row.gameDay || quote.gameDay === row.gameDay)
+				&& (!quote.game || quote.game === row.game)
 				&& (quote.handicap == null || quote.handicap === "" || (row.handicap != null && row.handicap !== "" && Number(quote.handicap) === Number(row.handicap)))
 				&& (typeof quote.under !== "boolean" || quote.under === !!row.under);
 		}
@@ -584,21 +571,20 @@
 			nfl: "nfl", tds: "nfl", tds2: "nfl", ftd: "nfl",
 			nba: "nba", pts: "nba", threes: "nba", kotc: "nba", wnba: "wnba",
 			mlb: "mlb", strikeouts: "mlb", dingers2: "mlb", wbc: "mlb",
-			ncaaf: "ncaaf", ncaafprops: "ncaaf", ncaab: "ncaab", baseball_ncaa: "baseball_ncaa", ufc: "ufc"
+			ncaaf: "ncaaf", ncaafprops: "ncaaf", ncaab: "ncaab", baseball_ncaa: "baseball_ncaa", ufc: "ufc", soccer: "soccer"
 		};
 
 		function trackerSources() {
-			const today = new Date().toISOString().slice(0, 10);
 			const metadata = CURR_USER?.metadata || {};
 			const sources = new Map();
 			for (const entry of [...(metadata.watchlist || []), ...(metadata.bets || [])]) {
-				if (!entry || entry.dt !== today) continue;
+				if (!entry) continue;
 				const page = watchlistPage(entry);
 				const sport = watchlistSport(entry.sport) || TRACKER_SOURCE_SPORTS[page];
 				let path;
 				if (Object.hasOwn(TRACKER_SOURCE_SPORTS, page)) {
 					path = page === "ncaafprops" ? "/api/ncaaf?props=true" : `/api/${page}`;
-				} else if (["outliers", "live"].includes(page) && sport) {
+				} else if (["outliers", "live", "main"].includes(page) && sport) {
 					path = `/api/${page}?sport=${encodeURIComponent(sport)}`;
 				}
 				// The original tracker feed continues to supply Dingers and legacy MLB entries.
@@ -612,8 +598,8 @@
 			if (!raw || typeof raw !== "object") throw new Error("Invalid tracker data response");
 			const rows = Array.isArray(raw) ? raw : Object.entries(raw).map(([key, row]) => ({ _key: key, ...row }));
 			return rows.filter(row => row && typeof row === "object").map(row => ({
-				...row,
-				...(source?.page === "ncaab" && !row.player ? { player: watchlistPlayer(row, source.page) } : {}),
+				...row, ...watchTiming(row, data.times),
+				...(source && !row.player ? { player: watchlistGamePlayer(row) } : {}),
 				sport: watchlistSport(row.sport) || source?.sport || "mlb",
 				...(source ? { watchlistPage: source.page } : {}),
 				...(row.under == null && row.ouIdx != null ? { under: Number(row.ouIdx) === 1 } : {})
@@ -690,8 +676,8 @@
 					UPDATED[PAGE] = data.updated || {};
 					trackerSourceRows.set("/api/tracker", trackerRowsFromData(data));
 				}
+				await Promise.race([pruneSavedPlays(), aborted]);
 				loadBetsFromMetadata();
-				await Promise.race([loadWatchlistFromMetadata(), aborted]);
 				if (!current()) return;
 				const sources = trackerSources();
 				const publish = () => {
@@ -928,8 +914,8 @@
 		}
 
 		// ── Table ─────────────────────────────────────────────────────────
-		function _isWatchlisted(player, sport = "mlb", page = "dingers", prop = "hr") {
-			return isWatchlisted(player, sport, page, prop);
+		function _isWatchlisted(player, sport = "mlb", page = "dingers", prop = "hr", row) {
+			return isWatchlisted(player, sport, page, prop, watchSelection(row));
 		}
 
 		async function toggleWatchlistTracker(player, sport = "mlb", row = null) {
@@ -938,11 +924,11 @@
 			const page = row?.watchlistPage || row?.page || "dingers";
 			const prop = row?.prop || "hr";
 			let watchlist = [...(CURR_USER.metadata?.watchlist || [])];
-			const idx = watchlist.findIndex(w => watchlistMatches(w, p, sport, page, prop));
+			const idx = watchlist.findIndex(w => watchlistMatches(w, p, sport, page, prop, watchSelection(row)));
 			if (idx >= 0) watchlist.splice(idx, 1);
 			else {
 				const quote = row ? trackerStartingQuote(row) : null;
-				watchlist.push({ player: p, sport, page, prop, dt: new Date().toISOString().slice(0, 10), ...(quote ? { quote } : {}) });
+				watchlist.push({ player: p, sport, page, prop, dt: new Date().toISOString().slice(0, 10), ...savedPlayTiming(row, sport), ...(quote ? { quote } : { selection: watchSelection(row) }) });
 			}
 			CURR_USER.metadata = { ...(CURR_USER.metadata || {}), watchlist };
 
@@ -965,7 +951,7 @@
 				formatter: function(cell) {
 					const data = cell.getRow().getData();
 					const player = data.player || "";
-					const on = _isWatchlisted(player, data.sport || "mlb", data.watchlistPage || data.page || "dingers", data.prop || "hr");
+					const on = _isWatchlisted(player, data.sport || "mlb", data.watchlistPage || data.page || "dingers", data.prop || "hr", data);
 					return `<span class="wl-star" style="cursor:pointer;font-size:1rem;color:${on ? '#f59e0b' : '#6b7280'};line-height:1" title="${on ? 'Remove from watchlist' : 'Add to watchlist'}">${on ? '★' : '☆'}</span>`;
 				},
 				cellClick: function(e, cell) {
@@ -1170,11 +1156,13 @@
 						&& (!r.watchlistPage || r.watchlistPage === watchlistPage(w))
 						&& watchlistProp({ prop: r.prop, page: r.watchlistPage || "dingers" }) === prop
 						&& (rp === p || rp.includes(p) || p.includes(rp))
-						&& (!quote || trackerQuoteMatches(quote, r));
+						&& (!w.gameDay || !r.gameDay || w.gameDay === r.gameDay)
+						&& (quote ? trackerQuoteMatches(quote, r) : sameWatchLine(w.selection, r));
 				});
 				const sourcePage = watchlistPage(w);
 				return { ...(row || { player: w.player ?? w, team: w.team || "", game: "" }),
-					...(quote ? { ...quote, line: quote.odds } : {}),
+					...(quote ? { ...quote, line: quote.odds } : w.selection || {}),
+					...(w.gameDay ? { gameDay: w.gameDay, gameStart: w.gameStart } : {}),
 					sport, prop, watchlistPage: sourcePage, watchlistPlayer: p,
 					_watchlistQuote: quote, _watchlistEntry: w };
 			});
@@ -1231,7 +1219,7 @@
 				if (findBet(row)) continue;
 				const quote = trackerStartingQuote(row);
 				if (quote?.odds == null || !quote.book) continue;
-				BETS.push({ dt: today, game: row.game || "", player: row.player || "", sport: row.sport || "mlb",
+				BETS.push({ dt: today, ...savedPlayTiming(row, row.sport), game: row.game || "", player: row.player || "", sport: row.sport || "mlb",
 					page: row.watchlistPage || "dingers", prop: row.prop || "hr", ...quote });
 				added++;
 			}
@@ -1271,7 +1259,7 @@
 						cellClick: function(e, cell) {
 							e.stopPropagation();
 							const data = cell.getRow().getData();
-							removeFromWatchlist(data.watchlistPlayer, data.sport, data.watchlistPage, data.prop);
+							removeFromWatchlist(data.watchlistPlayer, data.sport, data.watchlistPage, data.prop, data);
 						}
 					},
 					{
@@ -1426,11 +1414,11 @@
 			}
 		}
 
-		async function removeFromWatchlist(player, sport, page, prop) {
+		async function removeFromWatchlist(player, sport, page, prop, row) {
 			if (!CURR_USER || !CURR_SESSION) return;
 			const p = (player || "").toLowerCase().trim();
 			const watchlist = (CURR_USER.metadata?.watchlist || [])
-				.filter(w => !watchlistMatches(w, p, sport, page, prop));
+				.filter(w => !watchlistMatches(w, p, sport, page, prop, watchSelection(row)));
 			CURR_USER.metadata = { ...(CURR_USER.metadata || {}), watchlist };
 			await SB.from('profiles').update({ metadata: CURR_USER.metadata }).eq('id', CURR_SESSION.user.id);
 			cacheProfile(CURR_USER);
@@ -1637,9 +1625,13 @@
 				const userId = CURR_SESSION?.user?.id;
 				const metadata = { ...(CURR_USER.metadata || {}) };
 				if (_addBetMode === "watchlist") {
+					const duplicate = (metadata.watchlist || []).some(entry =>
+						watchlistMatches(entry, row.watchlistPlayer, row.sport, row.watchlistPage, row.prop, { ...quote, gameDay: row.gameDay })
+						&& !watchlistMatches(entry, row.watchlistPlayer, row.sport, row.watchlistPage, row.prop, watchSelection(row)));
+					if (duplicate) throw new Error("That line is already on your watchlist.");
 					let found = false;
 					metadata.watchlist = (metadata.watchlist || []).map(entry => {
-						if (!watchlistMatches(entry, row.watchlistPlayer, row.sport, row.watchlistPage, row.prop)) return entry;
+						if (!watchlistMatches(entry, row.watchlistPlayer, row.sport, row.watchlistPage, row.prop, watchSelection(row))) return entry;
 						found = true;
 						return { ...(typeof entry === "object" ? entry : { player: entry }), quote };
 					});
@@ -1647,7 +1639,7 @@
 				} else {
 					const existing = findBet(row);
 					metadata.bets = BETS.filter(bet => bet !== existing);
-					metadata.bets.push({ dt: new Date().toISOString().slice(0, 10),
+					metadata.bets.push({ dt: new Date().toISOString().slice(0, 10), ...savedPlayTiming(row, row.sport),
 						player: row.player || "", sport: row.sport || "mlb",
 						page: row.watchlistPage || row.page || "dingers", prop: row.prop || "hr", ...quote });
 				}
@@ -1764,6 +1756,9 @@
 			priceHistoryView = PriceHistory.mount(host, data);
 		}
 	</script>
-	<script>handleSession();</script>
+	<script>
+		if (location.hash === '#bets') showTrackerTab('bets');
+		handleSession();
+	</script>
 </body>
 </html>

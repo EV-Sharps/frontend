@@ -77,6 +77,34 @@ class NcaabTests(unittest.TestCase):
         if auto.count():
             auto.uncheck()
 
+    def test_mobile_matchup_names_and_selected_school_fit_without_expanding(self):
+        data = payload()
+        game = 'maryland eastern shore @ st josephs'
+        teams = dict(game=game, gameId='umes @ joes', awayTeamId='umes', homeTeamId='joes',
+                     team='st josephs', teamId='joes', opp='maryland eastern shore', oppId='umes')
+        data['data'] = [dict(data['data'][5], **teams), dict(data['data'][0], **teams),
+                        dict(data['data'][4], prop='total', handicap=150.5)]
+        data['games'].append(game)
+        data['props'].append('total')
+        data['times'][game] = data['times']['duke @ unc']
+        self.page.route('**/api/ncaab*', lambda route: route.fulfill(json=data))
+        self.page.set_viewport_size({'width': 320, 'height': 740})
+        self.open('mobile')
+        cards = self.page.locator('#card-container .data-card:not(.expanded)')
+        expect(cards).to_have_count(3)
+        for label in ("Saint Joseph's Spread", 'Test Guard'):
+            card = cards.filter(has=self.page.locator('.player-name', has_text=label))
+            line = card.locator('.college-card-matchup')
+            expect(line).to_be_visible()
+            expect(line).to_have_text("Maryland Eastern Shore @ Saint Joseph's")
+            expect(line.locator('.game-img')).to_have_count(2)
+            expect(line.locator('strong')).to_have_text("Saint Joseph's")
+        total = cards.filter(has=self.page.locator('.player-name', has_text='Total'))
+        expect(total.locator('.college-card-matchup')).to_have_text('Duke @ North Carolina')
+        expect(total.locator('.college-card-matchup strong')).to_have_count(0)
+        self.assertTrue(cards.locator('.player-prop-row, .college-card-matchup').evaluate_all(
+            '(rows) => rows.every(r => r.scrollWidth <= r.clientWidth && r.getBoundingClientRect().right <= innerWidth)'))
+
     def test_book_links_follow_the_selected_side_on_tables_and_cards(self):
         data = payload()
         data['data'] = [data['data'][0], data['data'][3]]

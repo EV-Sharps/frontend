@@ -1727,6 +1727,26 @@ html.odds-app #app > main { min-height: 0; }
 	font-weight: bold;
 	background-color: #2a2a2a;
 }
+.college-card-matchup {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	font-size: 13px;
+	line-height: 1.25;
+}
+.college-card-team {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.college-card-team:first-child { text-align: right; }
+.college-card-team:last-child { flex-direction: row-reverse; }
+.college-card-team > span:not([aria-hidden]), .college-card-matchup > span:nth-child(2) { opacity: .85; }
+.college-card-team > [aria-hidden] { display: flex; flex: none; }
+.data-card .college-card-team .game-img { width: 18px; height: 18px; object-fit: contain; }
 .player-content-stack {
 	display: flex;
 	align-items: center;

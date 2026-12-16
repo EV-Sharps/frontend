@@ -929,6 +929,46 @@ function renderCardRecord(rowData) {
 	} catch (e) { return ''; }
 }
 
+// Most game keys use school names, but some feeds use short forms even in row.game.
+const collegeCardNames = {
+	"app state": "Appalachian State", byu: "Brigham Young", fiu: "Florida International",
+	liu: "Long Island University", lsu: "Louisiana State", "miami oh": "Miami (OH)",
+	"nc central": "North Carolina Central", "nc state": "North Carolina State",
+	"st josephs": "Saint Joseph's", "saint peters": "Saint Peter's", "saint johns": "Saint John's",
+	"saint marys": "Saint Mary's", "mount st marys": "Mount St. Mary's",
+	smu: "Southern Methodist", tcu: "Texas Christian", ucf: "Central Florida",
+	uic: "Illinois Chicago", "ul monroe": "Louisiana Monroe", unc: "North Carolina",
+	"ut martin": "Tennessee Martin", utep: "UT El Paso", utsa: "UT San Antonio",
+};
+
+function collegeCardName(team) {
+	const name = team.trim().replace(/-gm2$/i, "").toLowerCase();
+	return collegeCardNames[name] || title(name).replace(/\b(a&m|a&t|csu|nc|njit|sfa|uab|uc|ucla|umbc|umkc|unc|unlv|usc|ut|vcu|vmi)\b/gi, word => word.toUpperCase());
+}
+
+function collegeCardMatchup(row, images) {
+	const schools = row.game.split(" @ ").map(collegeCardName);
+	let side = -1;
+	if (row.player) {
+		side = schools.indexOf(collegeCardName(row.team || ""));
+		if (side < 0 && row.teamId) side = [row.awayTeamId, row.homeTeamId].indexOf(row.teamId);
+	} else if (/(?:^|_)(ml|spread)$/.test(row.prop)) {
+		side = row.under ? 1 : 0;
+	} else if (row.prop.endsWith("home_total")) {
+		side = 1;
+	} else if (row.prop.endsWith("away_total")) {
+		side = 0;
+	}
+	const teams = schools.map((school, i) => {
+		const name = escapeHtml(school);
+		return `<span class="college-card-team"><span aria-hidden="true">${images[i]}</span>${i === side ? `<strong>${name}</strong>` : `<span>${name}</span>`}</span>`;
+	});
+	return {
+		selected: schools[side],
+		html: `<div class="card-row college-card-matchup">${teams[0]} <span>@</span> ${teams[1]}</div>`,
+	};
+}
+
 function updateExistingCard(card, rowData) {
 	card.playerLinesData = rowData;
 	const uniqueId = card.dataset.uniqueId;
@@ -946,10 +986,9 @@ function updateExistingCard(card, rowData) {
 	let team = rowData.teamId || rowData.team;
 	let teamImg = getTeamImg(sport, team);
 	let player = title(rowData.player);
-	let gameImg = getGameImgs(rowData, {});
-	if (gameImg) {
-		gameImg = gameImg.join(" @ ");
-	}
+	const gameImages = getGameImgs(rowData, {});
+	const gameImg = gameImages ? gameImages.join(" @ ") : "";
+	const college = sport.includes("ncaa") && gameImages ? collegeCardMatchup(rowData, gameImages) : null;
 	const firstBasket = ["fb", "1st pts"].includes(rowData.prop);
 	let propDisplay = firstBasket ? "" : rowData.prop.toUpperCase();
 
@@ -966,13 +1005,17 @@ function updateExistingCard(card, rowData) {
 		propDisplay = "TEAM TOTAL";
 	} else if (rowData.prop.includes("total")) {
 		teamImg = gameImg;
-	} else if (PAGE.includes("ncaa")) {
-		teamImg = gameImg;
 	}
 	const gameMarket = PAGE === 'main' || (PAGE === 'ncaab' && !rowData.player);
 	if (gameMarket && typeof PlayerLines !== 'undefined') {
 		player = PlayerLines.mainMarketLabel(rowData.prop, rowData);
-		if (/(?:^|_)(?:ml|spread)$/.test(rowData.prop)) player = `${String(team || '').toUpperCase()} ${player}`;
+		if (/(?:^|_)(?:ml|spread)$/.test(rowData.prop)) {
+			player = `${college?.selected || String(team || '').toUpperCase()} ${player}`;
+		}
+		if (college) {
+			if (isTeamTotal) player = `${college.selected} Team Total`;
+			propDisplay = "";
+		}
 	}
 	const liveMain = liveNflMainMarket(rowData);
 	if (liveMain) {
@@ -993,7 +1036,7 @@ function updateExistingCard(card, rowData) {
 
 	const playerRowContent = `
 		<div class="player-content-stack">
-			${teamImg}
+			${college ? "" : teamImg}
 			<div style="font-size: 0.7rem;display:flex;flex-direction:column;text-align:center;">
 				<span class="pos">${rowData.pos || ""}</span>
 				<span class="bats">${(PAGE === "dingers") ? rowData.bats : avgMin || ""}</span>
@@ -1063,6 +1106,7 @@ function updateExistingCard(card, rowData) {
 		</div>` : "";
 	header.innerHTML = `
 		<div class="card-row player-prop-row">${playerRowContent}</div>
+		${college?.html || ""}
 		<div class="card-row ev-book-row">${evBookRowContent}</div>
 		<div class="card-row all-books-row">${allBooksHtml}</div>
 

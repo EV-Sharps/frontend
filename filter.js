@@ -1658,45 +1658,6 @@ const getOptions = (containerId) => {
 	return checked.map(cb => cb.value);
 };
 
-let DEFAULT_COLS = [];
-function reorderOddsColumns(book, devig) {
-
-	
-	return;
-
-
-	if (!TABLE) return;
-
-	if (!DEFAULT_COLS.length) {
-		DEFAULT_COLS = [...TABLE.getColumnLayout()];
-	}
-
-	const devigBooks = devig.split("+");
-	const odds = [];
-	const [pre, post] = [[], []];
-	let seenOdds = false;
-	DEFAULT_COLS.forEach(col => {
-		if (!col.field || !TABLE.getColumn(col.field)._column.visible) return;
-
-		if (col.field.startsWith("bookOdds.")) {
-			seenOdds = true;
-			odds.push(col);
-		} else if (!seenOdds) {
-			pre.push(col);
-		} else {
-			post.push(col);
-		}
-	});
-
-	//const bookOdds = odds.filter(x => x.field.split(".").at(-1) === book);
-	const bookOdds = [];
-	const devigOdds = odds.filter(x => devigBooks.includes(x.field.split(".").at(-1)));
-	const rest = odds.filter(x => !devigBooks.includes(x.field.split(".").at(-1)));
-
-	TABLE.setColumnLayout([... new Set([...pre, ...bookOdds, ...devigOdds, ...rest, ...post])]);
-	updateHeaders();
-}
-
 let lastRenderedBookDevig;
 
 function changeFilter(render = true) {
@@ -1945,7 +1906,6 @@ function changeFilter(render = true) {
 		}
 	}
 
-	reorderOddsColumns(BOOK, DEVIG);
 	updateWeightHeader();
 	initKellyToggle();
 

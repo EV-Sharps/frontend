@@ -77,6 +77,33 @@ class NcaabTests(unittest.TestCase):
         if auto.count():
             auto.uncheck()
 
+    def test_book_links_follow_the_selected_side_on_tables_and_cards(self):
+        data = payload()
+        data['data'] = [data['data'][0], data['data'][3]]
+        for row in data['data']:
+            row['links'] = {
+                'b365': ['https://example.org/over', 'https://example.org/under'],
+                'fd': 'https://sportsbook.fanduel.com/addToBetslip?a=1&b=2',
+                'dk': {'url': 'invalid'},
+                'pn': [None, 42],
+            }
+        self.page.route('**/api/ncaab*', lambda route: route.fulfill(json=data))
+        for view in ('table', 'compact', 'mobile'):
+            with self.subTest(view=view):
+                self.open(view)
+                mobile = view == 'mobile'
+                rows = self.page.locator('#card-container .data-card' if mobile else '#table .tabulator-row')
+                for player, side in [('test guard', 'over'), ('test forward', 'under')]:
+                    row = rows.filter(has=self.page.locator(f'.watchlist-star[data-player="{player}"]'))
+                    links = row.locator('.book-betslip-card' if mobile else '.odds-betslip-link')
+                    expect(links).to_have_count(2)
+                    self.assertCountEqual(links.evaluate_all('(els) => els.map(el => el.href)'), [
+                        f'https://example.org/{side}', 'https://ny.sportsbook.fanduel.com/addToBetslip?a=1&b=2',
+                    ])
+                if mobile:
+                    self.page.evaluate('refreshCardBookRows()')
+                    expect(rows.locator('a.book-betslip-card[href="https://example.org/under"]')).to_have_count(1)
+
     def test_exchange_depth_is_lazy_and_only_on_exact_game_lines(self):
         data = payload()
         data['data'].append(dict(data['data'][4], prop='total', handicap=150.5))

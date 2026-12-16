@@ -819,7 +819,7 @@ function refreshCardBookRows() {
 		const books = card.querySelector('.all-books-row');
 		if (!row || !books) return;
 		const scrollLeft = books.scrollLeft;
-		books.innerHTML = renderAllBooks(row.bookOdds, row.book, row.links, row.liquidity);
+		books.innerHTML = renderAllBooks(row.bookOdds, row.book, row.links, row.liquidity, row.under);
 		books.scrollLeft = scrollLeft;
 	});
 }
@@ -837,7 +837,7 @@ function initializeCardBookOrder(table) {
 	});
 }
 
-function renderAllBooks(bookOdds, bestBook, links, liquidity) {
+function renderAllBooks(bookOdds, bestBook, links, liquidity, under) {
 
 	let html = '';
 
@@ -859,9 +859,9 @@ function renderAllBooks(bookOdds, bestBook, links, liquidity) {
 			const liqHtml = Array.isArray(liq) && liq.length >= 2
 				? `<span class="book-odd-liq">$${fmtLiq(liq[0])}/$${fmtLiq(liq[1])}</span>`
 				: '';
-			const link = typeof resolveLink === 'function' ? resolveLink(links?.[bookKey]) : null;
+			const link = typeof resolveLink === 'function' ? resolveLink(links?.[bookKey], under) : null;
 			const betslipLink = link
-				? `<a href="${link}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="book-betslip-card" title="Add to betslip">+</a>`
+				? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="book-betslip-card" title="Add to betslip">+</a>`
 				: '';
 			html += `
 				<div class="book-odd-item ${isBest} ${isDevig}">
@@ -1015,7 +1015,7 @@ function updateExistingCard(card, rowData) {
 		</div>
 	`;
 
-	const allBooksHtml = renderAllBooks(rowData.bookOdds, book, rowData.links, rowData.liquidity);
+	const allBooksHtml = renderAllBooks(rowData.bookOdds, book, rowData.links, rowData.liquidity, rowData.under);
 
 	// Devig pill content: book logos so it reads at a glance instead of a "FD/DK/CIRCA
 	// 20%/20%/60%" string the reader has to line up by position. Per-book % only shows up

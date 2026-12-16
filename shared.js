@@ -903,11 +903,13 @@ function groupByGame() {
 	}
 }
 
-function resolveLink(url) {
-	if (!url) return url;
+function resolveLink(value, under = false) {
+	// Paired links follow the same over/under (away/home) order as bookOdds.
+	const url = Array.isArray(value) ? value[under ? 1 : 0] : value;
+	if (typeof url !== "string" || !/^https?:\/\//i.test(url)) return null;
 	const state = CURR_USER?.metadata?.state || "ny";
-	let link = state ? url.replaceAll("{state}", state) : url;
-	if (link && url.includes("fanduel") && !url.includes(`${state}.sportsbook`)) {
+	let link = url.replaceAll("{state}", state);
+	if (link.includes("fanduel") && !link.includes(`${state}.sportsbook`)) {
 		link = link.replace("sportsbook", `${state}.sportsbook`);
 	}
 	return link;
@@ -1824,11 +1826,7 @@ const evOddsFormatter = function(cell, params = {}) {
 	const bookKey = field.startsWith("bookOdds.") ? field.split(".")[1] : null;
 	const liq = bookKey ? data.liquidity?.[bookKey] : null;
 	const inlineLiquidity = params.stackedOdds && ["kal", "nv", "px", "poly"].includes(bookKey);
-	let link = null;
-	if (data.links && field.startsWith("bookOdds.")) {
-		const book = field.split(".")[1];
-		link = resolveLink(data.links[book]) || null;
-	}
+	const link = bookKey ? resolveLink(data.links?.[bookKey], data.under) : null;
 
 	// Display the raw quote, but evaluate its selected side after the book's fees,
 	// using the same fee calculation and market context as Best Book.
@@ -1878,7 +1876,7 @@ const evOddsFormatter = function(cell, params = {}) {
 	if (link) {
 		return `<div style="position:relative;display:inline-block;width:100%;">
 			${res}
-			<a class="odds-betslip-link" href="${link}" target="_blank" rel="noopener" onclick="event.stopPropagation()"
+			<a class="odds-betslip-link" href="${escapeHtml(link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()"
 				style="position:absolute;bottom:0px;right:0px;font-size:10px;font-weight:700;line-height:1;text-decoration:none;color:#6b7280;" title="Add to betslip">+</a>
 		</div>`;
 	}
@@ -4386,9 +4384,6 @@ function loadWeights() {
 		devigSel.insertBefore(fragment, customOption);
 	}
 
-	if (DEVIG) {
-		reorderOddsColumns(BOOK, DEVIG);
-	}
 	if (DEVIG !== previousDevig && typeof updateRequiredDropdown === 'function') updateRequiredDropdown();
 }
 

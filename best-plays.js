@@ -24,18 +24,28 @@ const BestPlays = (() => {
     const now = Date.now(), timezone = 'America/New_York';
     const date = localDay(now, timezone);
     const examples = [
-      ['nba','bos @ mia','mason reed','ast',5.5,false,2, .474,.470, {fd:125, dk:120, b365:130}],
-      ['ncaab','duke @ unc','','spread',-3.5,true,3, .55,.54, {dk:-106,mgm:-110}],
-      ['nba','nyk @ chi','leon hayes','pts',24.5,true,4, .506,.498, {fd:110,dk:105}],
-      ['nba','phx @ lal','owen brooks','3ptm',2.5,false,5, .532,.521, {mgm:100,fd:-102}],
-      ['nhl','sea @ van','','ml',null,false,5.5, .452,.444, {dk:134,b365:142}],
-      ['nba','bos @ mia','mason reed','ast',6.5,false,2, .39,.383, {mgm:170}],
-      ['nfl','buf @ mia','sam carter','rec_yd',64.5,true,144, .55,.54, {mgm:-110,dk:-112}]
+      ['nba','bos @ mia','mason reed','ast',5.5,false,2, .474,.470,
+        {fd:[125,-150], dk:[120,-145], b365:[130,-160]}, {pn:[106,-124],circa:[104,-125],cz:[101,-123]}],
+      ['ncaab','duke @ unc','','spread',-3.5,true,3, .55,.54,
+        {dk:[-114,-106],mgm:[-110,-110]}, {pn:[112,-125],circa:[116,-130],cz:[115,-135]}],
+      ['nba','nyk @ chi','leon hayes','pts',24.5,true,4, .506,.498,
+        {fd:[-134,110],dk:[-125,105]}, {pn:[-108,-107],circa:[-105,-110],cz:[-106,-114]}],
+      ['nba','phx @ lal','owen brooks','3ptm',2.5,false,5, .532,.521,
+        {mgm:[100,-120],fd:[-102,-118]}, {pn:[-114,103],circa:[-121,106],cz:[-125,105]}],
+      ['nhl','sea @ van','','ml',null,false,5.5, .452,.444,
+        {dk:[134,-155],b365:[142,-165]}, {pn:[119,-133],circa:[115,-129],cz:[110,-130]}],
+      ['nba','bos @ mia','mason reed','ast',6.5,false,2, .39,.383,
+        {mgm:[170,-204]}, {pn:[154,-174],circa:[148,-171],cz:[145,-170]}],
+      ['nfl','buf @ mia','sam carter','rec_yd',64.5,true,144, .55,.54,
+        {mgm:[-110,-110],dk:[-108,-112]}, {pn:[110,-126],circa:[115,-130],cz:[115,-135]}]
     ];
-    const picks = examples.flatMap(([sport,game,player,prop,handicap,under,hours,prob,floor,prices],index) => {
+    const picks = examples.flatMap(([sport,game,player,prop,handicap,under,hours,prob,floor,prices,refs],index) => {
       const required = Math.max(1.03 / prob, 1.01 / floor);
       const minimum = Math.ceil(required >= 2 ? (required - 1) * 100 : -100 / (required - 1));
-      return Object.entries(prices).map(([book,price]) => {
+      return Object.entries(prices).map(([book,pair]) => {
+        const price = pair[Number(under)];
+        const reference_odds = {...prices, ...refs};
+        delete reference_odds[book];
         const net = americanToDecimal(price);
         return { sport, game, player, prop, handicap, under, eventId:game, main:!player, book, odds:price,
           net_decimal:net, minimum_odds:minimum, fair_odds:decimalToAmerican(1 / prob),
@@ -43,7 +53,7 @@ const BestPlays = (() => {
           start:new Date(sampleStart + hours * 3600000).toISOString(),
           quote_updated:new Date(now - (index + 1) * 30000).toISOString(),
           reference_groups:3, reference_probabilities:{pn:floor,circa:prob,cz:prob + .004},
-          reference_age_minutes:{pn:1,circa:2,cz:1} };
+          reference_odds, reference_age_minutes:Object.fromEntries(Object.keys(reference_odds).map(key => [key,1])) };
       });
     });
     return {date, generated_at:new Date(now).toISOString(), picks, criteria:{timezone,max_age_minutes:10,min_minutes_to_start:5,min_references:3}};
@@ -182,20 +192,74 @@ const BestPlays = (() => {
     const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(stamp)) / 60000));
     return !minutes ? 'Just now' : minutes < 60 ? minutes + ' min ago' : Math.floor(minutes/60) + ' h ago';
   }
-  function logo(book) {
+  function logo(book, alt = '') {
     if (!Object.hasOwn(books, book)) return '';
     const asset = ({hr_az:'hr',hr_oh:'hr',kambi:'parx'})[book] || book;
-    return `<img alt="" width="16" height="16" src="logos/${asset}.png">`;
+    return `<img alt="${esc(alt)}" width="16" height="16" src="logos/${asset}.png">`;
   }
-  function rowElement({key, best:p}) {
+  // A reference pair is always in market order, even when the pick is on side two.
+  // These are raw prices for comparison only. They never affect eligibility or EV.
+  function comparison({best, offers}) {
+    const teams = /(?:^|_)(?:ml|spread)$/.test(best.prop);
+    const binary = ['attd','2+td','3+td','atgs'].includes(best.prop);
+    const labels = teams ? ['Away','Home'] : binary ? ['Yes','No'] : ['Over','Under'];
+    const short = teams ? 'Away/Home' : binary ? 'Yes/No' : 'O/U';
+    const side = Number(!!best.under);
+    const pairs = new Map();
+    const valid = n => numeric(n) && Math.abs(Number(n)) >= 100;
+    for (const offer of offers) {
+      for (const [book, raw] of Object.entries(offer.reference_odds || {})) {
+        if (book === best.book || !Array.isArray(raw)) continue;
+        const pair = pairs.get(book) || [null,null];
+        for (const i of [0,1]) {
+          if (pair[i] == null && valid(raw[i])) pair[i] = Number(raw[i]);
+        }
+        if (pair.some(valid)) pairs.set(book, pair);
+      }
+    }
+    for (const offer of offers.slice(1)) {
+      const pair = pairs.get(offer.book) || [null,null];
+      pair[side] = offer.odds;
+      pairs.set(offer.book, pair);
+    }
+    const order = CURR_USER?.metadata?.[sourcePage(best) + '-order'];
+    const saved = Array.isArray(order) ? order.filter(k => /^bookOdds[._]/.test(k)).map(k => k.slice(9)) : [];
+    const codes = new Set([...saved, ...preferences, ...pairs.keys()]);
+    const rows = [...codes].filter(code => pairs.has(code)).map(code => ({
+      code, prices:pairs.get(code).map(price => price == null ? '—' : odds(price))
+    }));
+    return {labels,short,side,rows};
+  }
+  function bookStrip({labels,short,side,rows}) {
+    if (!rows.length) return '';
+    const quotes = rows.map(({code,prices}) => {
+      const name = esc(bookName(code));
+      const values = prices.map((price,i) =>
+        `<span class="${i === side ? 'bp-side' : ''}">${esc(price)}</span>`).join('<span class="bp-slash">/</span>');
+      return `<span class="bp-pair" title="${name} · ${labels.join(' / ')}">
+        ${logo(code, bookName(code)) || name}<span>${values}</span></span>`;
+    }).join('');
+    return `<div class="bp-comparison"><span class="bp-side-label" title="${labels.join(' / ')}">${short}</span>
+      <div class="bp-strip" role="region" tabindex="0" aria-label="Other books · ${labels.join(' / ')}">${quotes}</div></div>`;
+  }
+  function bookTable({labels,side,rows}) {
+    if (!rows.length) return '';
+    return `<table class="bp-book-table"><caption>Other sportsbooks</caption>
+      <thead><tr><th scope="col">Book</th>${labels.map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map(({code,prices}) => `<tr><th scope="row">${logo(code)}${esc(bookName(code))}</th>
+        ${prices.map((price,i) => `<td class="${i === side ? 'bp-side' : ''}">${esc(price)}</td>`).join('')}</tr>`).join('')}</tbody>
+      </table><p class="bp-help">Published prices before fees, including books outside your filters. A dash means no quote was available.</p>`;
+  }
+  function rowElement(entry) {
+    const {key, best:p} = entry;
     const [name,line] = describe(p);
     const game = String(p.game).toUpperCase(), sport = String(p.sport).toUpperCase();
     const row = document.createElement('div');
     row.className = 'bp-row';
     row.dataset.key = key;
     row.innerHTML = `<button type="button" class="bp-open bp-grid" aria-haspopup="dialog">
-      <span class="bp-selection"><strong>${esc(name)}</strong><span>${esc(line)}</span>
-      <small>${esc(sport)} · ${esc(game)} · <time>${esc(when(p))}</time></small></span>
+      <span class="bp-selection"><strong>${esc(name)}<span class="bp-league">${esc(sport)}</span></strong><span>${esc(line)}</span>
+      <small>${esc(game)} · <time>${esc(when(p))}</time></small></span>
       <span class="bp-match-col"><span>${esc(game)}</span><small>${esc(sport)} · ${esc(when(p))}</small></span>
       <span class="bp-quote"><strong>${esc(odds(p.odds))}</strong>
       <span>${logo(p.book)}${esc(bookName(p.book))}</span><small>Min ${esc(odds(p.minimum_odds))}</small></span>
@@ -211,6 +275,7 @@ const BestPlays = (() => {
       }
     };
     row.append(makeStar(p));
+    if (!dashboard) row.insertAdjacentHTML('beforeend', bookStrip(comparison(entry)));
     return row;
   }
   function detail({best:p, offers}) {
@@ -236,10 +301,11 @@ const BestPlays = (() => {
       <div class="bp-stats">${stat('EV floor',edge(p.floor_ev))}${stat('Estimated EV',edge(p.ev))}${stat('Fair odds',odds(p.fair_odds))}</div>
       <h3>Qualifying prices</h3>${prices}
       <p class="bp-help">Best after fees at ${esc(bookName(p.book))}. Look for ${esc(odds(p.minimum_odds))} or better while the reference prices hold.</p>
+      ${link ? `<a class="bp-action" target="_blank" rel="noopener noreferrer" href="${esc(link)}">Open ${esc(bookName(p.book))} ↗</a>` : ''}
+      ${bookTable(comparison({best:p,offers}))}
       ${refs ? `<h3>Reference probabilities</h3><div class="bp-refs">${refs}</div>` : ''}
       <p class="bp-help">The EV floor uses the more conservative reference estimates. It isn’t a win probability.</p>
       ${history}
-      ${link ? `<a class="bp-action" target="_blank" rel="noopener noreferrer" href="${esc(link)}">Open ${esc(bookName(p.book))} ↗</a>` : ''}
       ${preview ? '<p class="bp-help">Local sample data. Saves stay in this tab.</p>' : ''}`;
     $('body').querySelector('.bp-title-row').append(makeStar(p,true));
   }
@@ -318,10 +384,17 @@ const BestPlays = (() => {
     const changed = lastRender !== signature;
     if (changed) {
       const focused = document.activeElement, focusKey = focused.closest('.bp-row')?.dataset.key;
+      const scroll = new Map([...$('list').querySelectorAll('.bp-strip')].map(strip =>
+        [strip.closest('.bp-row').dataset.key, strip.scrollLeft]));
       const nodes = entries.map(rowElement);
       $('list').replaceChildren(...nodes);
+      for (const row of nodes) {
+        const strip = row.querySelector('.bp-strip');
+        if (strip && scroll.get(row.dataset.key)) strip.scrollLeft = scroll.get(row.dataset.key);
+      }
       lastRender = signature;
-      if (focusKey) nodes.find(row => row.dataset.key === focusKey)?.querySelector(focused.classList.contains('bp-star') ? '.bp-star' : '.bp-open')?.focus({preventScroll:true});
+      const focusTarget = focused.matches('.bp-strip') ? '.bp-strip' : focused.matches('.bp-star') ? '.bp-star' : '.bp-open';
+      if (focusKey) nodes.find(row => row.dataset.key === focusKey)?.querySelector(focusTarget)?.focus({preventScroll:true});
     }
     if (activeKey) {
       const selection = entries.find(row => row.key === activeKey);

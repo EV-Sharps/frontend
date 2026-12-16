@@ -46,6 +46,30 @@
 .bp-row { display: grid; grid-template-columns: minmax(0,1fr) var(--star); align-items: stretch; }
 .bp-row + .bp-row { border-top: 1px solid var(--bp-line); }
 #best-plays .bp-open { min-height: 85px; padding: 11px 0 11px var(--pad); text-align: left; width: 100%; }
+#best-plays .bp-row:has(.bp-comparison) .bp-open { min-height: 0; padding-block: 9px 5px; }
+.bp-comparison {
+  grid-column: 1 / -1; min-width: 0; display: flex; align-items: center; gap: 10px;
+  margin: 0 var(--pad) 7px; padding: 0 0 0 9px; border-radius: 6px;
+  background: var(--profile-bg); color: var(--bp-note); font-size: 13px;
+}
+.bp-side-label { color: var(--bp-blue); font-size: 11px; font-weight: 700; white-space: nowrap; }
+.bp-strip {
+  display: flex; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain;
+  scrollbar-width: thin; scrollbar-color: var(--bp-line) transparent;
+}
+.bp-pair { display: flex; align-items: center; gap: 6px; flex: none; min-height: 32px; padding-right: 13px; white-space: nowrap; }
+.bp-pair + .bp-pair::before { content: ""; width: 1px; height: 15px; margin-right: 7px; background: var(--bp-line); }
+.bp-pair img, .bp-book-table img { object-fit: contain; border-radius: 3px; }
+.bp-slash { padding: 0 2px; opacity: .7; }
+.bp-side { color: var(--bp-ink); font-weight: 650; }
+#bp-sheet .bp-book-table { width: 100%; margin-top: 20px; border-collapse: collapse; font-size: 14px; color: var(--bp-note); }
+.bp-book-table caption { font-size: 15px; font-weight: 650; color: var(--bp-ink); text-align: left; }
+.bp-book-table th, .bp-book-table td { padding: 8px 0; text-align: right; white-space: nowrap; }
+.bp-book-table th:first-child { text-align: left; max-width: 135px; white-space: normal; }
+.bp-book-table thead th { font-size: 12px; font-weight: 550; }
+.bp-book-table tbody th { color: var(--bp-ink); font-weight: 500; }
+.bp-book-table tbody tr { border-top: 1px solid var(--bp-line); }
+.bp-book-table img { vertical-align: middle; margin-right: 7px; }
 @media(hover:hover) { .bp-row:has(.bp-open:hover) { background: var(--bp-tint); } }
 .bp-open > span { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
 .bp-open .bp-selection { padding-right: 5px; }
@@ -94,7 +118,7 @@ html:has(#bp-sheet[open]) { overflow: hidden; }
 .bp-refs { display: flex; flex-wrap: wrap; gap: 5px 16px; color: var(--bp-note); font-size: 13px; }
 .bp-refs b { color: var(--bp-ink); font-weight: 600; }
 #bp-sheet .bp-action { display: block; background: var(--bp-blue); color: var(--profile-bg); font-weight: 700; text-align: center; padding: 14px; border-radius: 10px; margin-top: 20px; }
-.bp-mobile-time { display: none; }
+.bp-mobile-time, .bp-league { display: none; }
 @media(min-width:761px) {
   #bp-nav { display: flex; align-items: center; gap: 20px; }
   #bp-nav a { display: inline-flex; align-items: center; gap: 6px; min-height: 42px; font-size: 14px; font-weight: 600; text-decoration: none; color: var(--bp-note); }
@@ -103,9 +127,9 @@ html:has(#bp-sheet[open]) { overflow: hidden; }
 }
 @media(max-width:760px) {
   .bp-mobile-time { display: inline; }
-  .profile-page.plays-page #header { padding: 10px 14px; gap: 8px; }
+  .profile-page.plays-page #header { padding: 3px 14px; gap: 8px; }
   .plays-page #header .profile-brand { font-size: 16px; gap: 4px; }
-  .plays-page #profile-main { width: 100%; padding: 10px 0 0; }
+  .plays-page #profile-main { width: 100%; padding: 4px 0 0; }
   .dashboard-page #profile-main, .plays-page #profile-main { padding-bottom: calc(82px + env(safe-area-inset-bottom)); }
   #best-plays { --pad: 14px; --star: 46px; }
   .plays-page .bp-heading, .plays-page #bp-controls, .plays-page #bp-extra, .plays-page #bp-note, .plays-page #bp-status, #bp-footer { margin-inline: var(--pad, 14px); }
@@ -119,7 +143,13 @@ html:has(#bp-sheet[open]) { overflow: hidden; }
   .bp-grid { grid-template-columns: minmax(0,1fr) 91px 67px; }
   .bp-grid .bp-match-col, .bp-open .bp-edge small { display: none; }
   .bp-open .bp-selection small { display: block; }
+  .bp-league { display: inline-block; vertical-align: middle; margin-left: 7px; font-size: 10px; letter-spacing: .3px; color: var(--bp-blue); }
   #best-plays .bp-open { min-height: 90px; padding-block: 12px; }
+  #best-plays .bp-row:has(.bp-comparison) .bp-open { padding-block: 7px 4px; }
+  .bp-row:has(.bp-comparison) .bp-open > span { gap: 2px; }
+  .bp-comparison { margin: 0 9px 6px; gap: 8px; font-size: 12px; }
+  .bp-pair { min-height: 30px; padding-right: 8px; gap: 5px; }
+  .bp-pair + .bp-pair::before { margin-right: 3px; }
   .bp-open .bp-selection { font-size: 13px; }
   .bp-open strong { font-size: 15px; }
   #best-plays small, #bp-columns { font-size: 11.5px; }

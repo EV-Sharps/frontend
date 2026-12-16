@@ -109,6 +109,46 @@ class BestPlaysTests(unittest.TestCase):
         rows.first.locator('.bp-star').click()
         expect(rows).to_have_count(0)
 
+    def test_book_comparisons(self):
+        # Each row is its own snapshot. References can be outside My books
+        # and must not replace the highest-ranked qualifying price.
+        picks = self.data['picks']
+        picks[2]['reference_odds'] = {'pn':[140,-165], 'circa':[125,-140], 'kal':[130,-160],
+                                      'dk':[180,-200], 'cz':[None,-115], 'mgm':[115,-130]}
+        picks[3]['reference_odds'] = {'pn':[250,-325]}
+        picks[4]['reference_odds'] = {'pn':[108,-127], 'circa':['<img src=x>',-133]}
+        picks[5]['reference_odds'] = {'pn':[-120,103]}
+        self.signed_in()
+        page = self.page
+        rows = page.locator('.bp-row')
+        over = rows.filter(has_text='Demo Guard').filter(has_text='Over 5.5 assists')
+        expect(over.locator('.bp-quote')).to_contain_text('FanDuel')
+        expect(over.locator('.bp-side-label')).to_have_text('O/U')
+        expect(over.locator('.bp-pair').first).to_have_text('+130/-160')
+        expect(over.locator('.bp-pair:has(img[alt="Pinnacle"])')).to_have_text('+140/-165')
+        expect(over.locator('.bp-pair:has(img[alt="Caesars"])')).to_have_text('—/-115')
+        expect(rows.filter(has_text='Over 6.5 assists').locator('.bp-pair')).to_have_text('+250/-325')
+        strip = over.locator('.bp-strip')
+        self.assertGreater(strip.evaluate('el => (el.scrollLeft = el.scrollWidth, el.scrollLeft)'), 0)
+        over.locator('.bp-star').click()
+        expect(over.locator('.bp-star')).to_have_attribute('aria-pressed', 'true')
+        self.assertGreater(strip.evaluate('el => el.scrollLeft'), 0)
+        under = rows.filter(has_text='Under 5.5 assists')
+        expect(under.locator('.bp-pair').first).to_have_text('+108/-127')
+        expect(under.locator('.bp-pair').first.locator('.bp-side')).to_have_text('-127')
+        under.locator('.bp-open').click()
+        table = page.locator('.bp-book-table')
+        expect(table.locator('thead th')).to_have_text(['Book','Over','Under'])
+        expect(table.locator('tbody tr').last.locator('td')).to_have_text(['—','-133'])
+        expect(page.locator('img[src="x"]')).to_have_count(0)
+        page.keyboard.press('Escape')
+        page.evaluate("CURR_USER.metadata.odds_format = 'decimal'")
+        page.locator('#bp-refresh').click()
+        expect(under.locator('.bp-pair').first).to_have_text('2.08/1.79')
+        rows.first.locator('.bp-open').click()
+        expect(table.locator('thead th')).to_have_text(['Book','Away','Home'])
+        expect(table.locator('.bp-side')).to_have_text('2.03')
+
     def test_refresh_and_access(self):
         self.signed_in()
         page = self.page

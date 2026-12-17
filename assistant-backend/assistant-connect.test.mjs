@@ -21,9 +21,15 @@ function fixture({ session = { access_token: 'website-token' }, allow = true, se
     async revokeGrant(options) { calls.push(['revoke', options]); return { data: {} }; },
   };
   const context = vm.createContext({ document: { getElementById: $, createElement: element },
-    location: { search, assign: url => redirects.push(url) }, URL, URLSearchParams, AbortSignal, queueMicrotask,
+    location: { search, assign: url => redirects.push(url) }, URL, URLSearchParams, AbortSignal, setTimeout: setImmediate,
     API_BASE: 'https://api.test', IS_LOCALHOST: false, rememberAuthReturn: () => calls.push(['return']),
     SB: { auth: { oauth, async getSession() { return { data: { session: state.session } }; },
+      async signInWithPassword({ email, password }) {
+        if (email !== 'demo@example.test' || password !== 'fixture') return { error: true };
+        state.session = { access_token: 'demo-token' };
+        state.listener('SIGNED_IN', state.session);
+        return { data: { session: state.session } };
+      },
       onAuthStateChange(fn) { state.listener = fn; } } },
     async fetch(url, init) { calls.push(['access', String(url), init]);
       return { ok: state.allow, json: async () => state.allow ? { allowed: true } : { error: 'An active Sharp membership is required.' } }; },
@@ -36,6 +42,21 @@ test('signed-out consent keeps the authorization request through existing login 
   assert.equal(f.$('connect-signin').hidden, false);
   assert.equal(f.$('connect-consent').hidden, true);
   f.$('connect-signin').handlers.click(); assert.equal(f.calls[0][0], 'return');
+  assert.equal(f.redirects.length, 0);
+});
+test('password login retains the pending authorization and requires explicit consent', async () => {
+  const f = fixture({ session: null }); await turn();
+  const submit = () => f.$('connect-login').handlers.submit({ preventDefault() {} });
+  f.$('connect-address').value = 'demo@example.test';
+  f.$('connect-password').value = 'wrong';
+  await submit();
+  assert.equal(f.$('connect-password').value, '');
+  assert.equal(f.$('connect-consent').hidden, true);
+  f.$('connect-password').value = 'fixture';
+  await submit(); await turn();
+  assert.equal(f.$('connect-email').hidden, true);
+  assert.equal(f.$('connect-consent').hidden, false);
+  assert.ok(f.calls.some(([name,id]) => name === 'details' && id === 'auth-request-123'));
   assert.equal(f.redirects.length, 0);
 });
 test('Sharp consent requires an explicit click, rechecks access, and uses safe text nodes', async () => {

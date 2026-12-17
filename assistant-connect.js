@@ -9,6 +9,26 @@
   };
   $('connect-signin').href = IS_LOCALHOST ? 'profile.html' : 'profile';
   $('connect-signin').addEventListener('click', () => rememberAuthReturn());
+  $('connect-login').addEventListener('submit', async event => {
+    event.preventDefault();
+    const button = $('connect-submit');
+    const password = $('connect-password');
+    if (button.disabled) return;
+    button.disabled = true;
+    status('Signing in…');
+    try {
+      // SIGNED_IN resumes the original authorization request on this page.
+      const { data, error } = await SB.auth.signInWithPassword({
+        email: $('connect-address').value.trim(), password: password.value
+      });
+      if (error || !data?.session) throw new Error();
+    } catch {
+      status('Could not sign in. Check your email and password and try again.');
+    } finally {
+      password.value = '';
+      button.disabled = false;
+    }
+  });
   async function checkAccess(clientId) {
     const { data, error } = await SB.auth.getSession();
     if (error || !data?.session?.access_token) throw new Error('Sign in to EV Sharps to continue.');
@@ -65,6 +85,7 @@
     const revision = ++version;
     details = null; controls(true); $('connect-consent').hidden = true; $('connect-grants').hidden = true;
     $('connect-signin').hidden = !!session;
+    $('connect-email').hidden = !!session;
     if (!session) { status('Sign in with your EV Sharps account to continue.'); return; }
     try {
       if (!SB.auth.oauth) throw new Error('The connection service is unavailable. Reload this page to try again.');
@@ -91,8 +112,8 @@
     try {
       if (!SB) throw new Error();
       const { data, error } = await SB.auth.getSession(); if (error) throw error;
+      SB.auth.onAuthStateChange((_event, session) => { if (_event !== 'INITIAL_SESSION') setTimeout(() => render(session), 0); });
       await render(data.session);
-      SB.auth.onAuthStateChange((_event, session) => { if (_event !== 'INITIAL_SESSION') queueMicrotask(() => render(session)); });
     } catch { status('Sign-in is unavailable. Reload the page to try again.'); }
   }
   boot();

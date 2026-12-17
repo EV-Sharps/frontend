@@ -7,7 +7,7 @@
   <meta name="description" content="Compare sportsbook scorer prices with current resting interest across prediction markets.">
   <link rel="stylesheet" href="style.css?v=20261211-scrollbar-2">
   <link rel="stylesheet" href="recommendations.css">
-  <link rel="stylesheet" href="sharp-money.css?v=20261028-cards">
+  <link rel="stylesheet" href="sharp-money.css?v=20261217-depth">
   <link rel="stylesheet" href="novig-depth.css">
   <link rel="icon" type="image/x-icon" sizes="16x16 32x32 48x48 64x64 128x128 256x256" href="/favicon.ico?v=20261208-4">
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=20261208-4">
@@ -24,10 +24,10 @@
   <main class="rec-main">
     <div class="rec-intro">
       <div><p class="rec-eyebrow">RESTING ORDER INTEREST <span>SHARP</span></p><h1>Sharp Money</h1>
-        <p class="rec-lede">Better sportsbook prices. See the resting orders behind the comparison.</p></div>
+        <p class="rec-lede">Compare the sportsbook price with available depth on Kalshi, Novig and ProphetX.</p></div>
       <div class="rec-refresh"><span>Goals · Touchdowns · Home runs</span><small id="generated">Loading the latest snapshot...</small><button id="refresh" type="button">Refresh prices <span aria-hidden="true">↻</span></button></div>
     </div>
-    <p class="sm-explainer"><strong>Resting interest, before fees.</strong> Pending orders show price support, not verified EV. <a href="faq.html#q-prediction-liquidity">How to read it <span aria-hidden="true">&#8599;</span></a></p>
+    <p class="sm-explainer"><strong>Taking the Over?</strong> Under depth shows how much you could take on the Under, backed by Over orders at shorter odds than your book offers. The sides flip for Under picks. Before fees. <a href="faq.html#q-prediction-liquidity">How to read it <span aria-hidden="true">&#8599;</span></a></p>
     <div id="request-status" class="rec-notice" role="status" hidden></div>
     <div id="demo-status" class="rec-notice sm-demo" role="status" hidden>Local demo — synthetic prices, not betting offers.</div>
     <div id="freshness-status" class="rec-notice" role="status" hidden></div>
@@ -38,8 +38,10 @@
         <div class="rec-filters sm-filters">
           <label>Sport<select id="sport-filter"><option value="">All sports</option><option value="nhl">NHL goals</option><option value="nfl">NFL touchdowns</option><option value="mlb">MLB home runs</option></select></label>
           <label>Betting book<select id="book-filter"><option value="">Best eligible book</option></select></label>
+          <label>Pick side<select id="side-filter"><option value="">Both sides</option><option value="over">Over</option><option value="under">Under</option></select></label>
+          <label><span id="depth-label">Min. opposite depth ($)</span><input id="depth-filter" type="number" inputmode="numeric" min="0" step="1" placeholder="Any"></label>
           <label class="sm-search">Player or game<input id="search-filter" type="search" placeholder="Search players or matchups" autocomplete="off"></label>
-          <label>Minimum support<select id="support-preset"><option value="100">$100</option><option value="250">$250</option><option value="500">$500</option><option value="custom">Custom</option></select></label>
+          <label>Minimum support<select id="support-preset"><option value="0">Any</option><option value="100" selected>$100</option><option value="250">$250</option><option value="500">$500</option><option value="custom">Custom</option></select></label>
           <label id="support-custom-label" hidden>Support ($)<input id="support-custom" type="number" min="0" step="1" value="100"></label>
           <details class="sm-advanced"><summary>More filters</summary><div class="sm-advanced-fields">
             <label>Min. price advantage (%)<input id="advantage-filter" type="number" min="0" step="0.1" value="0"></label>
@@ -47,8 +49,11 @@
             <label>Updated within<select id="freshness-filter"><option value="900">15 minutes</option><option value="300">5 minutes</option><option value="120">2 minutes</option><option value="60">1 minute</option></select></label>
           </div></details>
         </div>
-        <p id="list-caption" class="rec-caption" aria-live="polite"></p>
-        <div id="empty-state" class="rec-empty" hidden><h2>No offers match these filters</h2><p>Try another book or a lower support minimum. Expired offers stay hidden.</p></div>
+        <div class="sm-list-tools">
+          <p id="list-caption" class="rec-caption" aria-live="polite"></p>
+          <label>Sort by <select id="sort-filter"><option value="depth">Opposite depth</option><option value="support">Supporting stake</option></select></label>
+        </div>
+        <div id="empty-state" class="rec-empty" hidden><h2>No offers match these filters</h2><p>Try another book or lower the depth or support minimum. Expired offers stay hidden.</p></div>
         <div id="picks-table-wrap" class="sm-workspace" hidden>
           <div class="sm-list-pane"><div id="picks" class="sm-picks" role="region" aria-label="Price support selections"></div><button id="show-more" type="button" hidden>Show more</button></div>
           <aside id="selection-panel" class="sm-selection" aria-label="Selected opportunity" hidden>
@@ -58,15 +63,16 @@
         </div>
       </section>
       <aside class="rec-sidebar sm-sidebar"><details class="rec-method"><summary><strong>What the numbers mean</strong></summary><div class="rec-method-body">
-        <p><strong>Supporting stake</strong> is the money risked by resting orders that accept a shorter price on the same outcome than your sportsbook offers. It is distinct from the larger opposite-side stake someone could take.</p>
+        <p><strong>Opposite depth</strong> is the amount available to take against qualifying orders. For example, if someone offers $20 on the Over at +400 and your book pays +450, you could take $80 on the Under at -400. Only the $20 is posted by the bettor.</p>
+        <p><strong>Supporting stake</strong> adds up the money risked on your pick at shorter odds than the sportsbook price. Cards show the published snapshot. The price breakdown may use newer depth. A dash means no qualifying quote is shown. A + after a dollar amount means the exchange supplied a limited set of levels. Amounts are rounded down after summing.</p>
         <p><strong>Price advantage</strong> compares the sportsbook payout with the payout implied by those qualifying orders, weighted by contract payout. It is a price comparison, not an estimated probability or EV. Fees and settlement rules can change the comparison.</p>
-        <p>The exchange filter recalculates support and price advantage from that exchange. Saved history shows all-exchange captures for the specific betting book; it is not continuous monitoring and does not prove orders stayed available between captures.</p>
+        <p>The exchange filter recalculates depth, support and price advantage using only that exchange. History shows snapshots across all exchanges for the selected book. Orders can change between snapshots.</p>
         <p>Circa and Pinnacle are reference books, never betting offers here. The best qualifying offer is selected after applying your filters.</p>
       </div></details><details class="rec-coverage"><summary>Collection coverage</summary><div id="coverage"></div></details></aside>
     </div>
   </main>
   <footer class="rec-footer">Check the current price and matching settlement rules before acting. Resting orders can change or disappear before a fill.</footer>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="shared.js"></script><script src="auth.js"></script><script src="novig-depth.js"></script><script src="sharp-money.js?v=20261028-cards"></script>
+  <script src="shared.js"></script><script src="auth.js"></script><script src="novig-depth.js"></script><script src="sharp-money.js?v=20261217-depth"></script>
 </body>
 </html>

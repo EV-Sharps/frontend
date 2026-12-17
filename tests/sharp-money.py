@@ -18,7 +18,7 @@ START = (NOW + timedelta(hours=5)).isoformat()
 
 def venue(book, support, probability=.12):
     opposite = support * (1 - probability) / probability
-    return dict(book=book, supportStake=support, oppositeStake=opposite,
+    return dict(book=book, supportStake=support, oppositeStake=round(opposite,6),
         weightedOdds=100 * (1 - probability) / probability, priceAdvantagePct=8,
         updated=(NOW-timedelta(seconds=40)).isoformat(),
         expiresAt=(NOW+timedelta(minutes=4)).isoformat(), levels=2)
@@ -55,6 +55,8 @@ def depth_entry(book):
     for side,p,odds,maker,opposite_odds,taker in [('over','0.12',733,'12',-733,'88'),('under','0.9',-900,'90',900,'10')]:
         order=dict(probability=p,odds=odds,stake_usd=maker,opposite_odds=opposite_odds,opposite_stake_usd=taker,payout_usd='100')
         if book!='px': order['contracts']=10000 if book=='nv' else 100
+        if book=='px' and side=='over':
+            order.update(probability='0.20',odds=400,stake_usd='20',opposite_odds=-400,opposite_stake_usd='80')
         sides.append(dict(side=side,label=side,outcome_id=side,orders=[order],truncated=False))
     return dict(schema_version=1,market_id='fixture',event_id='fixture',sides=sides,
         starts_at=START,updated=(NOW-timedelta(seconds=20)).isoformat(),expires_at=(NOW+timedelta(minutes=3)).isoformat())
@@ -117,6 +119,13 @@ def main():
         first=page.locator('.rec-pick').first
         assert first.get_attribute('data-book')=='fd', 'Filter support before choosing the best payout'
         assert '$300' in first.locator('.sm-support').inner_text()
+        expect(first.locator('.sm-outcome')).to_have_text('Over 0.5 · Goal')
+        expect(first.locator('.sm-pool-total strong')).to_have_text('$2,200')
+        expect(first.locator('.sm-pool-total span')).to_have_text('Under depth')
+        expect(first.locator('.sm-pool[data-book=kal] strong')).to_have_text('$1,466')
+        expect(first.locator('.sm-pool[data-book=nv] strong')).to_have_text('$733')
+        expect(first.locator('.sm-pool[data-book=px] strong')).to_have_text('—')
+        expect(first.locator('.sm-pool[data-book=kal] small')).to_have_text('-733 avg')
         assert '+8.0%' in first.locator('.sm-advantage').inner_text()
         assert page.locator('#book-filter option[value=pn], #book-filter option[value=circa]').count()==0
         assert page.locator('a[href^="javascript:"]').count()==0
@@ -132,6 +141,9 @@ def main():
         level=page.locator('.sm-ladder .sm-level[data-price="-733"]')
         expect(level.locator('.sm-level-size')).to_have_text('$176')
         expect(page.locator('.sm-depth-summary > strong')).to_have_text('$176')
+        for book in ('kal', 'nv'):
+            expect(level.locator(f'.sm-level-amount[data-book={book}]')).to_have_text('$88')
+        expect(level.locator('.sm-level-amount[data-book=px]')).to_have_text('—')
         assert set(level.locator('.sm-level-segment').evaluate_all('(els)=>els.map(el=>el.dataset.book)'))=={'nv','kal'}
         for segment in level.locator('.sm-level-segment').all():
             assert segment.get_attribute('title').endswith(': $88')
@@ -140,6 +152,7 @@ def main():
         page.locator('details[data-section="history"] summary').click()
         expect(page.locator('.sm-history-chart').first).to_be_visible()
         assert 'all-exchange captures' in page.locator('.sm-history-caption').first.inner_text()
+        assert {q['book'] for _,q in state['depth']}=={'kal','nv'}
         page.locator('[data-depth-book=kal]').first.click()
         expect(page.locator('#novig-depth-dialog')).to_be_visible()
         expect(page.locator('#novig-depth-dialog .nv-depth-books')).to_be_visible()
@@ -148,6 +161,27 @@ def main():
         assert_desktop_detail_scroll(page)
         assert_layout(page,1440)
         page.screenshot(path=str(artifacts/'desktop.png'),full_page=True)
+
+        # PX contributes a distinct price, and a larger supporting stake can have less depth.
+        state['payload']=sample()
+        state['payload']['data'][3]['offers']=[offer('fd',-700,350,.9)]
+        state['payload']['data'][0]['offers'][0]['venues'].append(dict(venue('px',20,.2), levels=1))
+        page.evaluate('refreshSharpMoney()')
+        expect(first.locator('.sm-pool[data-book=px] strong')).to_have_text('$80')
+        expect(first.locator('.sm-pool-total strong')).to_have_text('$2,280')
+        expect(page.locator('.sm-ladder .sm-level')).to_have_count(2)
+        expect(page.locator('.sm-ladder .sm-level').first).to_have_attribute('data-price','-400')
+        expect(page.locator('.sm-level[data-price="-400"] .sm-level-amount[data-book=px]')).to_have_text('$80')
+        expect(page.locator('.sm-level-totals .sm-level-amount[data-book=px]')).to_have_text('$80')
+        expect(page.locator('.sm-depth-summary > strong')).to_have_text('$256')
+        expect(page.locator('#sm-depth-levels')).to_contain_text('card snapshot showed $2,280')
+        page.wait_for_function("Array.from(document.querySelectorAll('.sm-pool img')).every(img => img.complete && img.naturalWidth)")
+        page.screenshot(path=str(artifacts/'all-exchanges.png'),full_page=True)
+        page.select_option('#sort-filter','support')
+        expect(first.locator('.sm-outcome')).to_contain_text('Under 0.5')
+        page.select_option('#sort-filter','depth')
+        expect(first.locator('.sm-outcome')).to_contain_text('Over 0.5')
+        state['payload']=sample();page.evaluate('refreshSharpMoney()')
 
         # The single detail pane follows keyboard selection and survives refreshed offers for the same outcome.
         receiver=page.locator('.rec-pick').filter(has_text='Test Receiver')
@@ -176,6 +210,19 @@ def main():
         expect(page.locator('.rec-pick')).to_have_count(4)
         under=page.locator('.rec-pick').filter(has_text='No goal')
         under.locator('.sm-select').click();under_key=under.get_attribute('data-key')
+        expect(under.locator('.sm-pool-total span')).to_have_text('Over depth')
+        expect(page.locator('#sm-depth-title')).to_have_text('Over depth by price')
+        expect(page.locator('.sm-ladder .sm-level[data-price="+900"] .sm-level-size')).to_have_text('$10')
+        page.select_option('#side-filter','under')
+        expect(page.locator('.rec-pick')).to_have_count(1)
+        expect(page.locator('#depth-label')).to_have_text('Min. Over depth ($)')
+        page.select_option('#side-filter','over')
+        expect(page.locator('.rec-pick')).to_have_count(3)
+        page.locator('#depth-filter').fill('1000')
+        expect(page.locator('.rec-pick')).to_have_count(1)
+        page.locator('#depth-filter').fill('')
+        page.select_option('#side-filter','')
+        under.locator('.sm-select').click()
         page.select_option('#sport-filter','nhl');expect(page.locator('.rec-pick')).to_have_count(2)
         assert page.locator('.rec-pick.is-selected').get_attribute('data-key')==under_key
         page.select_option('#book-filter','dk');expect(page.locator('.rec-pick')).to_have_count(0)
@@ -188,6 +235,9 @@ def main():
         page.select_option('#book-filter','fd');page.select_option('#support-preset','100')
         page.locator('.sm-advanced summary').click()
         page.select_option('#exchange-filter','nv');expect(page.locator('.rec-pick')).to_have_count(1)
+        expect(first.locator('.sm-pool-total strong')).to_have_text('$733')
+        expect(first.locator('.sm-pool[data-book=kal] strong')).to_have_text('—')
+        expect(page.locator('.sm-depth-summary > strong')).to_have_text('$88')
         assert '$100' in page.locator('.sm-support').first.inner_text()
         page.select_option('#support-preset','250');expect(page.locator('.rec-pick')).to_have_count(0)
         page.select_option('#support-preset','100');page.select_option('#exchange-filter','')
@@ -264,7 +314,7 @@ def main():
         # Failed current depth retains clearly labeled snapshot bars and supports an explicit retry.
         state['payload']=sample();state['depth_status']=503
         local.goto('http://127.0.0.1:8765/sharp-money.html')
-        expect(local.locator('#sm-depth-status')).to_contain_text('Showing aggregate support from the snapshot')
+        expect(local.locator('#sm-depth-status')).to_contain_text('Showing depth from the published snapshot')
         expect(local.locator('.sm-support-bars')).to_be_visible()
         expect(local.locator('#sm-depth-retry')).to_be_visible()
         state['depth_status']=200;local.locator('#sm-depth-retry').click()

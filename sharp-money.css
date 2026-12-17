@@ -29,7 +29,10 @@ body.sharp-money-page {
 .sharp-money-page .sm-summary span { font-size: 10px; color: var(--sm-muted); }
 .sm-filters { align-items: end; gap: 10px; }
 .sm-filters > label { flex: 1 1 125px; min-width: 0; color: #a4b9cc; font-size: 10px; }
-.sm-filters > .sm-search { flex: 2 1 220px; }
+.sm-filters > .sm-search { flex: 2 1 190px; }
+.sm-list-tools { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; margin: 12px 0; }
+.sm-list-tools label { display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--sm-muted); }
+.sm-list-tools select { font-size: 11px; padding: 5px 8px; margin: 0; }
 .sm-filters select, .sm-filters input { min-width: 0; width: 100%; height: 36px; margin: 0; border: 1px solid #304a64; border-radius: 6px; background: #112237; color: #e2edf8; font: inherit; font-size: 12px; padding: 7px 9px; }
 .sm-filters input::placeholder { color: #7e99b1; opacity: 1; }
 .sm-advanced { flex: 0 0 auto; color: #a9c1d6; font-size: 11px; }
@@ -41,7 +44,7 @@ body.sharp-money-page {
 .sm-advanced[open] > summary::after { transform: rotate(180deg); }
 .sm-advanced-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; max-width: 700px; padding: 12px; background: #0e1f31; border: 1px solid var(--sm-border); border-radius: 7px; }
 .sm-advanced-fields label { min-width: 0; }
-.sharp-money-page .rec-caption { color: #91a9bf; font-size: 11px; margin: 13px 0 12px; }
+.sharp-money-page .rec-caption { color: #91a9bf; font-size: 11px; margin: 0; }
 .sharp-money-page .sm-workspace { display: grid; grid-template-columns: minmax(340px, .9fr) minmax(430px, 1.2fr); align-items: start; gap: 22px; min-width: 0; overflow: visible; }
 .sm-list-pane, .sm-picks, .sm-selection, #selection-content { min-width: 0; }
 .sm-picks { display: grid; gap: 12px; }
@@ -53,34 +56,36 @@ body.sharp-money-page {
 .sharp-money-page .sm-opportunity .rec-toggle.sm-select:hover { background: transparent; color: var(--sm-text); }
 .sharp-money-page .sm-opportunity .rec-toggle.sm-select:focus-visible { outline-offset: -3px; border-radius: 8px; }
 .sharp-money-page .sm-select span { transform: none; }
-/* The shared rec-toggle rules set every span to inline-block. */
+/* Override the shared inline-block styling on rec-toggle spans. */
 .sharp-money-page .sm-select .sm-card-head, .sharp-money-page .sm-select .sm-card-offer,
-.sharp-money-page .sm-select .sm-card-reference, .sharp-money-page .sm-select .sm-card-foot { display: flex; }
-.sharp-money-page .sm-select .sm-card-body { display: grid; }
-.sharp-money-page .sm-select .sm-card-selection, .sharp-money-page .sm-select .sm-player,
-.sharp-money-page .sm-select .sm-support { display: block; }
-.sharp-money-page .sm-select .sm-book, .sharp-money-page .sm-select .sm-source-logos { display: inline-flex; }
+.sharp-money-page .sm-select .sm-card-foot, .sharp-money-page .sm-select .sm-book { display: flex; }
+.sharp-money-page .sm-select .sm-card-body, .sharp-money-page .sm-pools { display: grid; }
+.sharp-money-page .sm-pools .sm-pool-label { display: inline-flex; }
+.sm-pools { grid-template-columns: 1.25fr repeat(3, 1fr); margin-top: 10px; padding: 10px 0; border-radius: 6px; background: #08152280; font-variant-numeric: tabular-nums; }
+.sm-pool-total, .sm-pool { min-width: 0; padding: 0 4px; text-align: center; font-size: 10px; color: var(--sm-muted); overflow-wrap: anywhere; }
+.sm-pool { border-left: 1px solid var(--sm-border); }
+.sm-pool-label { align-items: center; gap: 4px; font-weight: 600; }
+.sm-pool-label img { width: 14px; height: 14px; object-fit: contain; }
+.sm-pool strong { display: block; font-size: 14px; margin-top: 2px; color: var(--sm-text); }
+.sm-pool small { font-size: 10px; display: block; margin-top: 2px; }
+.sm-pool.is-empty { opacity: .68; }
+.sm-pool-total { align-self: center; }
+.sm-pool-total strong { display: block; font-size: 22px; color: var(--sm-mint); margin-top: 3px; letter-spacing: -.4px; }
+.sm-pool-total > span { font-weight: 600; color: #b9d8d6; }
 .sm-card-head { display: flex; align-items: center; gap: 7px; min-width: 0; margin-bottom: 11px; color: #99b1c7; font-size: 10px; }
 .sm-sport { display: inline-flex; align-items: center; padding: 2px 5px; border-radius: 4px; background: #253d55; color: #c0daf0; font-size: 9px; font-weight: 700; letter-spacing: .05em; flex-shrink: 0; }
 .sm-game { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sm-start { margin-left: auto; flex-shrink: 0; color: #8ea9bf; font-size: 9px; }
-.sm-card-body { display: grid; grid-template-columns: minmax(88px, 110px) minmax(0, 1fr); align-items: start; gap: 12px; }
-.sm-card-body .sm-support { min-width: 0; padding-top: 1px; }
-.sm-support > strong { display: block; color: var(--sm-mint); font-size: 27px; font-weight: 700; line-height: 1.1; letter-spacing: -.65px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.sm-support > span { display: block; margin-top: 5px; color: #9bb6c9; font-size: 9px; line-height: 1.3; }
-.sm-card-selection, .sm-player { min-width: 0; }
+.sm-card-body { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }
+.sm-player { min-width: 0; }
 .sm-player > strong { display: block; color: #f0f5fa; font-size: 14px; line-height: 1.35; font-weight: 650; overflow-wrap: anywhere; }
 .sm-player > span, .sm-player > small { display: block; margin-top: 2px; color: #acbfd1; font-size: 10px; line-height: 1.35; }
-.sm-card-offer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.sm-card-offer { display: flex; align-items: center; justify-content: flex-end; gap: 9px; }
 .sm-book { display: inline-flex; align-items: center; min-width: 0; gap: 6px; color: #b7cbdd; font-size: 10px; }
-.sm-book img, .sm-source-logos img { display: block; width: 17px; height: 17px; object-fit: contain; flex-shrink: 0; }
+.sm-book img { display: block; width: 17px; height: 17px; object-fit: contain; flex-shrink: 0; }
 .sm-book > span { min-width: 0; overflow-wrap: anywhere; }
 .sm-card-offer .sm-odds { color: #edf6ff; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.sm-card-reference { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-top: 8px; font-size: 9px; color: #839db4; }
-.sm-card-reference > strong { color: #bbcce0; font-size: 11px; font-weight: 550; font-variant-numeric: tabular-nums; }
-.sm-source-logos { display: inline-flex; align-items: center; gap: 3px; vertical-align: middle; }
-.sm-source-logos img { width: 13px; height: 13px; }
-.sm-card-foot { display: flex; align-items: center; gap: 8px; border-top: 1px solid #2c445a; padding-top: 9px; margin-top: 12px; color: #86a0b7; font-size: 9px; }
+.sm-card-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding-top: 9px; color: var(--sm-muted); font-size: 10px; }
 .sm-advantage { color: var(--sm-mint); }
 .sm-advantage > strong { font-size: 11px; font-variant-numeric: tabular-nums; }
 .sm-age { margin-left: auto; min-width: 0; text-align: right; color: #8ba4b9; }
@@ -92,24 +97,15 @@ body.sharp-money-page {
 .sm-selection::-webkit-scrollbar-thumb:hover { background: #6689a8; }
 .sharp-money-page #back-to-list { display: none; }
 .sm-detail { padding: 22px; color: #bccdde; font-size: 12px; line-height: 1.55; }
-.sm-detail-heading { display: flex; align-items: flex-start; gap: 19px; margin-bottom: 18px; }
-.sm-detail-support { flex: 0 0 auto; max-width: 43%; }
-.sm-detail-support > strong { display: block; color: var(--sm-mint); font-size: 38px; letter-spacing: -.9px; line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.sm-detail-support > span, .sm-detail-support > small { display: block; font-size: 10px; color: #a9bfcf; margin-top: 5px; }
-.sm-detail-event { min-width: 0; padding-top: 2px; }
-.sharp-money-page .sm-detail-event h2 { color: #eef5fb; font-size: 21px; line-height: 1.25; letter-spacing: -.35px; margin: 0 0 5px; overflow-wrap: anywhere; }
+.sm-detail-event { min-width: 0; flex: 1; }
+.sharp-money-page .sm-detail-event h2 { color: #eef5fb; font-size: 21px; line-height: 1.25; letter-spacing: -.35px; margin: 5px 0; overflow-wrap: anywhere; }
 .sm-detail-event p { margin: 0; color: #9cb2c8; font-size: 11px; }
 .sm-detail-event small, .sm-detail-event time { color: #8da5bd; font-size: 10px; }
 .sm-featured-offer { display: flex; align-items: center; gap: 15px; background: #1a3046; border: 1px solid #3b5975; border-radius: 8px; padding: 15px; margin-bottom: 16px; }
-.sm-featured-selection { min-width: 0; flex: 1; display: flex; align-items: center; gap: 10px; }
-.sm-featured-selection > img { width: 31px; height: 31px; object-fit: contain; flex-shrink: 0; }
-.sm-featured-selection > div { min-width: 0; }
-.sm-featured-selection strong { display: block; color: #eaf3fc; font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
-.sm-featured-selection small, .sm-featured-selection span { display: block; color: #a1b9cf; font-size: 10px; }
 .sm-featured-price { color: #eef7fe; font-size: 28px; font-weight: 700; letter-spacing: -.6px; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.sm-featured-price small { display: block; color: #91adc5; font-size: 9px; font-weight: 400; letter-spacing: 0; margin-top: 5px; text-align: right; }
 .sm-featured-price > strong { font-size: inherit; }
-.sm-featured-price > span { display: block; color: #91adc5; font-size: 9px; font-weight: 400; letter-spacing: 0; margin-top: 5px; text-align: right; }
+.sm-featured-price > span { display: flex; align-items: center; gap: 4px; justify-content: flex-end; color: #bdd0de; font-size: 11px; font-weight: 500; letter-spacing: 0; margin-top: 5px; }
+.sm-featured-price img { width: 16px; height: 16px; }
 .sharp-money-page .sm-bet-link { border: 1px solid #4e7b9c; border-radius: 5px; background: #254967; color: #dbf0ff; font-size: 11px; font-weight: 600; padding: 8px 11px; white-space: nowrap; flex-shrink: 0; }
 .sharp-money-page .sm-bet-link:hover { background: #2c577b; text-decoration: none; }
 .sm-detail-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 20px; gap: 10px; }
@@ -126,30 +122,25 @@ body.sharp-money-page {
 .sm-depth-toolbar button { flex: 0 0 auto; padding: 5px 9px; font-size: 10px; }
 .sm-depth-summary { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 8px; color: #c1d2e1; font-size: 11px; }
 .sm-depth-summary strong { color: #edf6fe; font-size: 16px; font-variant-numeric: tabular-nums; }
-.sm-depth-summary > div > span { display: block; color: #91aabd; font-size: 9px; margin-top: 2px; }
-.sm-depth-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; color: #90a9bd; font-size: 9px; margin-bottom: 12px; }
-.sm-depth-legend > span { display: inline-flex; align-items: center; gap: 5px; }
-.sm-depth-legend img { width: 12px; height: 12px; object-fit: contain; }
-.sm-depth-legend i, .sm-depth-legend b { width: 7px; height: 7px; border-radius: 2px; display: inline-block; background: #8fa8bd; }
-.sm-ladder, .sm-support-bars { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.sm-level { display: grid; grid-template-columns: 55px 63px minmax(0, 1fr) 64px; align-items: center; gap: 10px; min-height: 30px; padding: 2px 0; font-variant-numeric: tabular-nums; }
-.sm-level-sources { display: inline-flex; align-items: center; gap: 4px; min-width: 0; flex-wrap: wrap; color: #adc3d7; font-size: 9px; }
-.sm-level-sources img { width: 14px; height: 14px; object-fit: contain; flex-shrink: 0; }
-.sm-level-price { color: #e4eef8; font-size: 13px; font-weight: 600; white-space: nowrap; }
-.sm-level-bar-track { display: flex; align-items: center; width: 100%; min-width: 0; height: 22px; border-radius: 3px; background: #0d1b2a; overflow: hidden; }
+.sm-depth-summary > strong { color: var(--sm-mint); font-size: 25px; }
+.sm-depth-summary > div > span { display: block; color: #91aabd; font-size: 10px; margin-top: 2px; }
+.sm-ladder { font-variant-numeric: tabular-nums; font-size: 12px; }
+.sm-ladder > [role="row"] { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; align-items: center; padding: 7px 0; text-align: right; overflow-wrap: anywhere; }
+.sm-ladder > [role="row"] > :first-child { text-align: left; }
+.sm-depth-legend { font-size: 10px; font-weight: 600; color: var(--sm-muted); border-bottom: 1px solid var(--sm-border); }
+.sm-depth-legend i { width: 7px; height: 7px; border-radius: 2px; display: inline-block; margin-right: 4px; }
+.sm-level-price, .sm-level-size { color: var(--sm-text); }
+.sm-level-totals { border-top: 1px solid var(--sm-border); font-weight: 600; color: var(--sm-text); }
+.sm-level-totals > :last-child { color: var(--sm-mint); }
+.sm-level-bar-track { grid-column: 1 / -1; display: flex; align-items: center; height: 6px; border-radius: 3px; background: #0d1b2a; overflow: hidden; }
 .sm-level-bar { display: flex; align-items: stretch; min-width: 0; max-width: 100%; height: 100%; border-radius: 3px; overflow: hidden; }
 .sm-level-segment { display: block; flex-shrink: 0; height: 100%; min-width: 1px; background: #659db9; }
 .sm-level-segment + .sm-level-segment { border-left: 1px solid #13223566; }
 .sm-level-segment[data-book="nv"], .sm-depth-legend [data-book="nv"] > i { background: var(--sm-nv); }
 .sm-level-segment[data-book="kal"], .sm-depth-legend [data-book="kal"] > i { background: var(--sm-kal); }
 .sm-level-segment[data-book="px"], .sm-depth-legend [data-book="px"] > i { background: var(--sm-px); }
-.sm-level.is-unqualified .sm-level-bar, .sm-level.is-muted .sm-level-bar { opacity: .42; }
-.sm-level-size { color: #c5d5e4; font-size: 12px; font-weight: 600; text-align: right; white-space: nowrap; }
 .sm-depth-note, .sm-depth-status { color: #8fa8be; font-size: 10px; line-height: 1.6; margin: 11px 0 0; overflow-wrap: anywhere; }
 .sm-depth-status { border: 1px solid #2b4359; background: #102032; padding: 9px 11px; border-radius: 5px; }
-.sm-support-bars { margin-top: 9px; }
-.sm-support-bars .sm-level-price { color: #9ab1c6; font-size: 11px; font-weight: 400; }
-.sm-level-price small { display: block; color: #819cb2; font-size: 9px; }
 .sm-venue-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
 .sm-venue-actions button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 8px; font-size: 10px; }
 .sm-venue-actions img { width: 13px; height: 13px; object-fit: contain; }
@@ -183,12 +174,9 @@ body.sharp-money-page {
 @media (max-width: 1100px) {
   .sharp-money-page .sm-workspace { grid-template-columns: minmax(300px, .9fr) minmax(390px, 1.2fr); gap: 16px; }
   .sm-detail { padding: 17px; }
-  .sm-detail-heading { gap: 14px; }
-  .sm-detail-support > strong { font-size: 32px; }
   .sharp-money-page .sm-detail-event h2 { font-size: 18px; }
   .sm-featured-offer { padding: 12px; gap: 10px; flex-wrap: wrap; }
   .sm-featured-price { font-size: 25px; }
-  .sm-level { grid-template-columns: 47px 58px minmax(0, 1fr) 60px; gap: 7px; }
 }
 @media (max-width: 900px) {
   .sharp-money-page .rec-header { padding: 13px 16px; }
@@ -202,8 +190,6 @@ body.sharp-money-page {
   .sharp-money-page #back-to-list:hover { color: #dcefff; text-decoration: underline; }
   .sm-detail { padding: 17px; }
   .sm-featured-offer { flex-wrap: nowrap; }
-  .sm-card-body { grid-template-columns: minmax(88px, .72fr) minmax(0, 2fr); }
-  .sm-support > strong { font-size: 31px; }
   .sm-player > strong { font-size: 15px; }
   .sm-card-offer .sm-odds { font-size: 20px; }
   .sm-card-head, .sm-card-foot { font-size: 10px; }
@@ -229,32 +215,24 @@ body.sharp-money-page {
   .sharp-money-page .sm-summary span { font-size: 9px; }
   .sm-filters { gap: 8px; }
   .sm-filters > label { flex: 1 1 calc(50% - 4px); font-size: 9px; }
-  .sm-filters > .sm-search { flex-basis: 100%; }
-  .sm-filters > #support-custom-label { flex-basis: calc(50% - 4px); }
+  .sm-filters > .sm-search { flex-basis: 100%; order: -1; }
+  .sm-filters > #support-custom-label { flex-basis: calc(50% - 4px); order: 1; }
   .sm-filters select, .sm-filters input { height: 35px; font-size: 11px; padding: 7px 8px; }
   .sm-advanced { flex: 1 1 calc(50% - 4px); }
   .sm-advanced > summary { justify-content: space-between; height: 35px; }
   .sm-advanced-fields { grid-template-columns: minmax(0, 1fr); gap: 9px; padding: 10px; }
-  .sharp-money-page .rec-caption { font-size: 10px; line-height: 1.55; margin: 11px 0; }
+  .sharp-money-page .rec-caption { font-size: 10px; line-height: 1.55; margin: 0; }
   .sm-picks { gap: 10px; }
   .sharp-money-page .sm-opportunity .rec-toggle.sm-select { padding: 12px; }
-  .sm-card-body { grid-template-columns: minmax(72px, .8fr) minmax(0, 1.85fr); gap: 10px; }
-  .sm-support > strong { font-size: 27px; }
   .sm-player > strong { font-size: 14px; }
   .sm-card-head { gap: 5px; font-size: 9px; }
   .sm-start { font-size: 9px; }
   .sm-card-offer .sm-odds { font-size: 18px; }
   .sm-card-foot { font-size: 9px; gap: 5px; }
   .sm-detail { padding: 15px 12px; }
-  .sm-detail-heading { gap: 12px; margin-bottom: 15px; }
-  .sm-detail-support > strong { font-size: 30px; }
-  .sm-detail-support > span, .sm-detail-support > small { font-size: 9px; }
   .sharp-money-page .sm-detail-event h2 { font-size: 17px; }
   .sm-detail-event p { font-size: 10px; }
   .sm-featured-offer { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding: 11px; gap: 10px; }
-  .sm-featured-selection > img { width: 26px; height: 26px; }
-  .sm-featured-selection strong { font-size: 12px; }
-  .sm-featured-selection { gap: 8px; }
   .sm-featured-price { font-size: 25px; }
   .sharp-money-page .sm-bet-link { grid-column: 1 / -1; justify-self: end; margin-left: 0; padding: 6px 10px; font-size: 10px; }
   .sm-detail-metrics { gap: 8px; }
@@ -263,18 +241,28 @@ body.sharp-money-page {
   .sm-detail-metrics span, .sm-detail-metrics small { font-size: 9px; }
   .sm-depth-summary { font-size: 10px; }
   .sm-depth-summary strong { font-size: 14px; }
-  .sm-depth-legend { gap: 9px; }
-  .sm-level { grid-template-columns: 44px 51px minmax(0, 1fr) 55px; gap: 6px; min-height: 28px; }
-  .sm-level-sources { gap: 2px; }
-  .sm-level-sources img { width: 13px; height: 13px; }
-  .sm-level-price, .sm-level-size { font-size: 11px; }
-  .sm-level-bar-track { height: 19px; }
+  .sm-depth-summary > strong { font-size: 21px; }
+  .sm-ladder { font-size: 11px; }
+  .sm-ladder > [role="row"] { gap: 4px; }
+  .sm-depth-legend { font-size: 9px; }
+  .sm-list-tools { margin: 10px 0; gap: 3px 8px; }
+  .sm-list-tools label { margin-left: auto; }
+  .sm-pool-total strong { font-size: 18px; }
+  .sm-pool strong { font-size: 12px; }
+  .sm-pool small, .sm-pool-total, .sm-pool { font-size: 9px; }
   .sm-depth-toolbar { gap: 7px; }
   .sm-detail h3 { font-size: 12px; }
   .sm-depth-note, .sm-depth-status, .sm-detail-footnote { font-size: 9px; }
   .sm-offer-context { text-align: left; }
   .sm-history-chart { height: auto; min-height: 115px; }
   .sharp-money-page .rec-footer { padding: 17px 12px; font-size: 9px; }
+}
+@media (max-width: 390px) {
+  .sm-pool-total strong { font-size: 16px; }
+  .sm-pool-total, .sm-pool { padding: 0 2px; }
+  .sm-pool small { font-size: 8px; }
+  .sm-card-offer { flex-direction: column; align-items: end; gap: 2px; }
+  .sm-ladder { font-size: 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .sharp-money-page .sm-opportunity.rec-pick { transition: none; }

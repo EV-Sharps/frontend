@@ -21,7 +21,17 @@
     <h1>Connect your research</h1>
     <p>Ask ChatGPT or Claude questions using EV Sharps odds, movement and historical results.</p>
     <p id="connect-status" role="status" aria-live="polite">Checking your connection…</p>
-    <a id="connect-signin" href="profile" hidden>Sign in to EV Sharps</a>
+    <a id="connect-signin" href="profile" hidden>Sign in with Google or Discord</a>
+    <details id="connect-email" hidden>
+      <summary>Sign in with email and password</summary>
+      <form id="connect-login" method="post">
+        <label for="connect-address">Email</label>
+        <input id="connect-address" type="email" autocomplete="username" required>
+        <label for="connect-password">Password</label>
+        <input id="connect-password" type="password" autocomplete="current-password" required>
+        <button id="connect-submit" type="submit">Sign in</button>
+      </form>
+    </details>
     <section id="connect-consent" hidden aria-labelledby="connect-app">
       <h2 id="connect-app"></h2>
       <p>This app will be able to read odds, research and historical results available with your Sharp membership. It cannot place bets or change your account.</p>
@@ -39,6 +49,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="shared.js"></script>
   <script src="auth.js"></script>
-  <script src="assistant-connect.js?v=20261208.1"></script>
+  <script src="assistant-connect.js?v=20261217.1"></script>
 </body>
 </html>

@@ -4,7 +4,7 @@
   const MARKETS = {nhl: {prop: 'atgs', yes: 'Goal', no: 'No goal'}, nfl: {prop: 'attd', yes: 'Touchdown', no: 'No touchdown'}, mlb: {prop: 'hr', yes: 'Home run', no: 'No home run'}};
   const BOOKS = {fd: 'FanDuel', dk: 'DraftKings', fn: 'Fanatics', mgm: 'BetMGM', espn: 'theScore Bet', hr: 'Hard Rock', cz: 'Caesars', b365: 'bet365', bol: 'BetOnline', br: 'BetRivers', bv: 'Bovada', kambi: 'Kambi', fl: 'Fliff', re: 'Rebet', pn: 'Pinnacle', circa: 'Circa', nv: 'Novig', kal: 'Kalshi', px: 'ProphetX'};
   const REFERENCES = new Set(['pn', 'pinnacle', 'circa']);
-  const EXCHANGES = new Set(['nv', 'kal', 'px']);
+  const EXCHANGES = new Set(['kal', 'nv', 'px']);
   const ESC = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'};
   const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ESC[char]);
   const finite = value => typeof value === 'number' && Number.isFinite(value);
@@ -13,7 +13,8 @@
   const decimal = price => price > 0 ? 1 + price / 100 : 1 - 100 / price;
   const american = p => p > 0 && p < 1 ? p <= .5 ? 100 * (1 - p) / p : -100 * p / (1 - p) : null;
   const odds = value => priceValid(value) ? `${value >= 0 || Math.round(Math.abs(value)) === 100 ? '+' : '-'}${Math.round(Math.abs(value)).toLocaleString('en-US')}` : '—';
-  const dollars = value => finite(value) ? new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD', maximumFractionDigits: 0}).format(Math.floor(value)) : '—';
+  const currency = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD', maximumFractionDigits: 0});
+  const dollars = value => !finite(value) ? '—' : value > 0 && value < 1 ? '<$1' : currency.format(Math.floor(value));
   const percent = value => finite(value) ? `${value > 0 ? '+' : ''}${value.toFixed(1)}%` : '—';
   const name = book => BOOKS[book] || String(book || '').toUpperCase();
   const title = value => String(value || '').replace(/\b[a-z]/g, char => char.toUpperCase());
@@ -53,8 +54,9 @@
       seen.add(venue.book); venues.push(venue);
     }
     if (!venues.length) return null;
-    const supportStake = venues.reduce((sum, venue) => sum + venue.supportStake, 0);
-    const oppositeStake = venues.reduce((sum, venue) => sum + venue.oppositeStake, 0);
+    // The report stores six decimal places. Sum in millionths before comparing with whole-dollar filters.
+    const sumStake = key => venues.reduce((sum, venue) => sum + Math.round(venue[key] * 1e6), 0) / 1e6;
+    const supportStake = sumStake('supportStake'), oppositeStake = sumStake('oppositeStake');
     const probability = supportStake / (supportStake + oppositeStake);
     const priceAdvantagePct = (decimal(offer.odds) * probability - 1) * 100;
     if (!finite(priceAdvantagePct) || priceAdvantagePct <= 0) return null;
@@ -64,10 +66,12 @@
   function selectRows(report, filters = {}, now = Date.now()) {
     if (!currentReport(report, now)) return [];
     const minSupport = Number(filters.support ?? 100), minAdvantage = Number(filters.advantage ?? 0);
-    if (!Number.isFinite(minSupport) || minSupport < 0 || !Number.isFinite(minAdvantage) || minAdvantage < 0) return [];
+    const minDepth = Number(filters.depth ?? 0);
+    if (![minSupport, minDepth, minAdvantage].every(value => finite(value) && value >= 0)) return [];
     const merged = new Map(), search = String(filters.search || '').trim().toLowerCase();
     for (const row of report.data) {
       if (!validRow(row, now) || filters.sport && row.sport !== filters.sport
+        || filters.side && row.side !== filters.side
         || search && !`${row.player} ${row.game}`.toLowerCase().includes(search)) continue;
       const key = rowKey(row);
       if (!merged.has(key)) merged.set(key, {...row, offers: []});
@@ -82,10 +86,11 @@
       }
       const alternatives = [...offers.values()].sort((a, b) => decimal(b.odds) - decimal(a.odds) || a.book.localeCompare(b.book));
       const qualifying = alternatives.filter(offer => (!filters.book || offer.book === filters.book)
-        && offer.supportStake >= minSupport && offer.priceAdvantagePct + 1e-9 >= minAdvantage);
+        && offer.supportStake >= minSupport && offer.oppositeStake >= minDepth && offer.priceAdvantagePct + 1e-9 >= minAdvantage);
       if (qualifying.length) result.push({row, offer: qualifying[0], alternatives});
     }
-    return result.sort((a, b) => b.offer.supportStake - a.offer.supportStake
+    const rank = filters.sort === 'support' ? 'supportStake' : 'oppositeStake';
+    return result.sort((a, b) => b.offer[rank] - a.offer[rank]
       || b.offer.priceAdvantagePct - a.offer.priceAdvantagePct || a.row.player.localeCompare(b.row.player));
   }
   function historyPoints(history, now = Date.now()) {
@@ -119,6 +124,8 @@
   function filters() {
     const support = $('support-preset').value === 'custom' ? $('support-custom').value : $('support-preset').value;
     return {sport: $('sport-filter').value, book: $('book-filter').value, search: $('search-filter').value,
+      side: $('side-filter').value, sort: $('sort-filter').value,
+      depth: $('depth-filter').validity.badInput ? NaN : Number($('depth-filter').value),
       support: support.trim() === '' ? NaN : Number(support), advantage: $('advantage-filter').value.trim() === '' ? NaN : Number($('advantage-filter').value),
       exchange: $('exchange-filter').value, freshness: Number($('freshness-filter').value)};
   }
@@ -134,7 +141,24 @@
   const oppositeFor = row => MARKETS[row.sport][row.side === 'over' ? 'no' : 'yes'];
   const shortTime = value => new Date(value).toLocaleTimeString('en-US', {timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit'});
   const ageLabel = (value, now) => { const seconds = Math.max(0, Math.floor((now - stamp(value)) / 1000)); return seconds < 60 ? `${seconds}s ago` : `${Math.floor(seconds / 60)}m ago`; };
-  const sourceLogos = venues => venues.map(venue => `<span title="${esc(name(venue.book))}">${bookLogo(venue.book)}<span class="sr-only">${esc(name(venue.book))}</span></span>`).join('');
+  const oppositeSide = side => side === 'over' ? 'Under' : 'Over';
+  const pickLabel = row => `${title(row.side)} ${row.line} · ${outcomeFor(row)}`;
+  const depthAmount = (value, truncated) => dollars(value) + (truncated ? '+' : '');
+  const oppositeAverage = venue => odds(american(venue.oppositeStake / (venue.oppositeStake + venue.supportStake)));
+  function poolStrip(row, offer) {
+    const byBook = new Map(offer.venues.map(venue => [venue.book, venue]));
+    const total = depthAmount(offer.oppositeStake, offer.venues.some(v => v.truncated));
+    const cells = [...EXCHANGES].map(book => {
+      const venue = byBook.get(book);
+      const label = venue ? `${name(book)} · ${venue.levels} qualifying level${venue.levels === 1 ? '' : 's'}` : `${name(book)} · No qualifying depth in this view`;
+      return `<span class="sm-pool${venue ? '' : ' is-empty'}" data-book="${book}" title="${esc(label)}">
+        <span class="sm-pool-label">${bookLogo(book)}${book.toUpperCase()}</span>
+        <strong>${venue ? esc(depthAmount(venue.oppositeStake, venue.truncated)) : '—'}</strong>
+        ${venue ? `<small>${esc(oppositeAverage(venue))} avg</small>` : ''}
+      </span>`;
+    });
+    return `<span class="sm-pools"><span class="sm-pool-total"><span>${oppositeSide(row.side)} depth</span><strong>${esc(total)}</strong></span>${cells.join('')}</span>`;
+  }
   function chart(history, book, now) {
     const points = historyPoints(history, now);
     if (!points.length) return '<p class="sm-history-caption">No saved captures for this book yet.</p>';
@@ -160,13 +184,18 @@
     const {row, offer} = group, key = rowKey(row), active = key === selectedKey;
     const main = document.createElement('article');
     main.className = `rec-pick sm-opportunity${active ? ' is-selected' : ''}`; main.dataset.key = key; main.dataset.book = offer.book;
-    main.innerHTML = `<button type="button" class="rec-toggle sm-select" aria-controls="selection-panel" aria-pressed="${active}" aria-label="Details for ${esc(title(row.player))}, ${esc(outcomeFor(row))}">
+    main.innerHTML = `<button type="button" class="rec-toggle sm-select" aria-controls="selection-panel" aria-pressed="${active}">
       <span class="sm-card-head"><span class="sm-sport">${esc(row.sport.toUpperCase())}</span><span class="sm-game">${esc(row.game.toUpperCase())}</span><time class="sm-start" datetime="${esc(row.startsAt)}" title="${esc(time(row.startsAt))}">${esc(new Date(row.startsAt).toLocaleDateString('en-US', {timeZone:'America/New_York',month:'short',day:'numeric'}))} &middot; ${esc(shortTime(row.startsAt))} ET</time></span>
-      <span class="sm-card-body"><span class="sm-support"><strong>${esc(dollars(offer.supportStake))}</strong><span>Supporting stake</span></span><span class="sm-card-selection">
-      <span class="sm-player"><strong>${esc(title(row.player))}</strong><span class="sm-outcome">${esc(outcomeFor(row))}</span></span>
-      <span class="sm-card-offer"><span class="sm-book">${bookLogo(offer.book)}<span>${esc(name(offer.book))}</span></span><strong class="sm-odds">${esc(odds(offer.odds))}</strong></span>
-      <span class="sm-card-reference"><span>Resting ${row.side === 'under' ? 'No' : 'Yes'} orders</span><span class="sm-source-logos">${sourceLogos(offer.venues)}</span><strong>${esc(odds(offer.weightedOdds))} avg</strong></span></span></span>
-      <span class="sm-card-foot"><span class="sm-advantage"><strong>${esc(percent(offer.priceAdvantagePct))}</strong> price advantage</span><span class="sm-age" title="Oldest included quote: ${esc(time(offer.observedAt))}">${esc(ageLabel(offer.observedAt, now))}</span><span aria-hidden="true">&#8594;</span></span></button>`;
+      <span class="sm-card-body">
+        <span class="sm-player"><strong>${esc(title(row.player))}</strong><span class="sm-outcome">${esc(pickLabel(row))}</span></span>
+        <span class="sm-card-offer"><span class="sm-book">${bookLogo(offer.book)}<span>${esc(name(offer.book))}</span></span><strong class="sm-odds">${esc(odds(offer.odds))}</strong></span>
+      </span>
+      ${poolStrip(row, offer)}
+      <span class="sm-card-foot">
+        <span class="sm-support">${esc(dollars(offer.supportStake))} on ${title(row.side)} · ${esc(odds(offer.weightedOdds))} avg</span>
+        <span class="sm-advantage"><strong>${esc(percent(offer.priceAdvantagePct))}</strong> price advantage</span>
+        <span class="sm-age" title="Oldest included quote: ${esc(time(offer.observedAt))}">${esc(ageLabel(offer.observedAt, now))}</span><span aria-hidden="true">&#8594;</span>
+      </span></button>`;
     main.querySelector('.sm-select').addEventListener('click', () => {
       selectedKey = key;
       $('picks-table-wrap').classList.add('is-detail-open');
@@ -175,9 +204,33 @@
     });
     return main;
   }
-  function snapshotBars(offer) {
-    const max = Math.max(1, ...offer.venues.map(venue => venue.supportStake));
-    return `<div class="sm-depth-summary"><strong>Snapshot support by exchange</strong><span>${esc(dollars(offer.supportStake))} supporting stake</span></div><ul class="sm-support-bars">${offer.venues.map(venue => `<li class="sm-level"><span class="sm-level-sources" title="${esc(name(venue.book))}">${bookLogo(venue.book)}<span class="sr-only">${esc(name(venue.book))}</span></span><span class="sm-level-price" title="Average resting price">${esc(odds(american(venue.supportStake / (venue.supportStake + venue.oppositeStake))))}<small>avg</small></span><span class="sm-level-bar-track"><span class="sm-level-bar" style="width:${(100 * venue.supportStake / max).toFixed(3)}%"><span class="sm-level-segment" data-book="${venue.book}" style="width:100%"></span></span></span><strong class="sm-level-size">${esc(dollars(venue.supportStake))}</strong></li>`).join('')}</ul>`;
+  function snapshotBars(row, offer) {
+    return `<div class="sm-support-bars"><div class="sm-depth-summary"><strong>Published snapshot</strong><span>Average odds by exchange</span></div>${poolStrip(row, offer)}</div>`;
+  }
+  function priceLadder(levels, available, total, api) {
+    const books = [...EXCHANGES], highest = Math.max(...levels.map(level => level.amount));
+    const sources = new Map(available.map(({book, result}) => [book, result.comparison.matching]));
+    const amountCell = (book, orders) => `<span role="cell" class="sm-level-amount" data-book="${book}">${orders?.length ? esc(api.wholeStake(orders, true)) : '—'}</span>`;
+    const header = books.map(book => `<span role="columnheader" data-book="${book}" title="${esc(name(book))}"><i aria-hidden="true"></i>${book.toUpperCase()}</span>`);
+    const rows = levels.map(level => {
+      const price = esc(odds(level.odds));
+      const amounts = books.map(book => amountCell(book, level.sources.get(book)?.orders));
+      const bars = books.map(book => {
+        const source = level.sources.get(book);
+        if (!source || !level.amount) return '';
+        return `<span class="sm-level-segment" data-book="${book}" style="width:${(100*source.amount/level.amount).toFixed(3)}%" title="${esc(name(book))}: ${esc(api.wholeStake(source.orders,true))}"></span>`;
+      });
+      return `<div role="row" class="sm-level" data-price="${price}">
+        <strong role="rowheader" class="sm-level-price">${price}</strong>${amounts.join('')}
+        <strong role="cell" class="sm-level-size">${esc(api.wholeStake(level.orders, true))}</strong>
+        <span class="sm-level-bar-track" aria-hidden="true"><span class="sm-level-bar" style="width:${highest ? (100*level.amount/highest).toFixed(3) : 0}%">${bars.join('')}</span></span>
+      </div>`;
+    });
+    return `<div class="sm-ladder" role="table" aria-labelledby="sm-depth-title">
+      <div role="row" class="sm-depth-legend"><span role="columnheader">Odds</span>${header.join('')}<span role="columnheader">Total</span></div>
+      ${rows.join('')}
+      <div role="row" class="sm-level-totals"><strong role="rowheader">All</strong>${books.map(book => amountCell(book, sources.get(book))).join('')}<strong role="cell">${esc(total)}</strong></div>
+    </div>`;
   }
   function renderDepth(group, version, retry = false) {
     if (!group || version !== detailVersion || !$('sm-depth-levels')) return;
@@ -197,22 +250,24 @@
       }
     }
     const levels = [...merged.values()].sort((a,b) => decimal(b.odds)-decimal(a.odds));
-    const allOrders = levels.flatMap(level => level.orders), highest = Math.max(1,...levels.map(level => level.amount));
-    let html = snapshotBars(offer);
+    let html;
     if (available.length) {
-      const legend = available.map(({book}) => `<span data-book="${book}"><i aria-hidden="true"></i>${esc(name(book))}</span>`).join('');
-      html = `<div class="sm-depth-summary"><div><strong>${esc(oppositeFor(row))}</strong><span>Available opposite-side stake</span></div><strong>${esc(api.wholeStake(allOrders,true))}</strong></div><div class="sm-depth-legend">${legend}</div>`;
-      html += levels.length ? `<ul class="sm-ladder">${levels.slice(0,20).map(level => `<li class="sm-level" data-price="${esc(odds(level.odds))}"><span class="sm-level-sources">${[...level.sources.values()].map(source => `<span title="${esc(name(source.book))}">${bookLogo(source.book)}<span class="sr-only">${esc(name(source.book))}</span></span>`).join('')}</span><strong class="sm-level-price">${esc(odds(level.odds))}</strong><span class="sm-level-bar-track"><span class="sm-level-bar" style="width:${(100*level.amount/highest).toFixed(3)}%">${[...level.sources.values()].map(source => `<span class="sm-level-segment" data-book="${source.book}" style="width:${(100*source.amount/level.amount).toFixed(3)}%" title="${esc(name(source.book))}: ${esc(api.wholeStake(source.orders,true))}"></span>`).join('')}</span></span><strong class="sm-level-size">${esc(api.wholeStake(level.orders,true))}</strong></li>`).join('')}</ul>` : '<p class="sm-depth-note">No qualifying resting orders remain at this sportsbook price in the loaded books.</p>';
-      html += `<p class="sm-depth-note">${levels.length > 20 ? `Showing the best 20 of ${levels.length} price levels. ` : ''}These ${esc(oppositeFor(row).toLowerCase())} offers are backed by orders on <strong>${esc(outcomeFor(row).toLowerCase())}</strong> accepting a shorter price than ${esc(odds(offer.odds))}. Bar amounts are opposite-side stake; the headline is supporting stake from the published snapshot.</p>`;
+      const total = api.wholeStake(levels.flatMap(level => level.orders), true);
+      const scope = available.length === results.length ? '' : ' &middot; Partial depth';
+      html = `<div class="sm-depth-summary"><div><strong>${esc(oppositeFor(row))}</strong><span>Available to take &middot; Before fees${scope}</span></div><strong>${esc(total)}</strong></div>`;
+      html += levels.length ? priceLadder(levels, available, total, api) : '<p class="sm-depth-note">No qualifying resting orders remain at this sportsbook price in the loaded books.</p>';
+      if (total !== dollars(offer.oppositeStake)) {
+        html += `<p class="sm-depth-note">The card snapshot showed ${esc(dollars(offer.oppositeStake))} in ${oppositeSide(row.side)} depth. The table uses the latest levels from loaded exchanges.</p>`;
+      }
       html += `<p class="sm-depth-note">Depth observed ${available.map(({book,result}) => `${esc(name(book))} ${esc(time(result.entry.updated))}`).join(' &middot; ')}${available.some(({result})=>result.truncated) ? ' &middot; Some sources have more levels.' : ''}.</p>`;
-    }
+    } else html = snapshotBars(row, offer);
     if ($('sm-depth-levels').innerHTML !== html) $('sm-depth-levels').innerHTML = html;
     const requests = results.filter(({result}) => result.loadable && !result.available && (retry || result.status === 'idle'));
     const loading = requests.length > 0 || results.some(({result}) => result.status === 'loading');
     const failed = results.filter(({result}) => !result.available && !result.loadable || result.status === 'error');
-    const status = report?.demo ? 'Demo shows aggregate support. Individual price levels load with live snapshots.'
+    const status = report?.demo ? 'Demo shows snapshot depth. Individual price levels load with live snapshots.'
       : loading ? 'Loading current price levels...'
-      : failed.length ? `${failed.map(({book})=>name(book)).join(', ')} depth unavailable. ${available.length ? 'Only loaded exchanges are shown.' : 'Showing aggregate support from the snapshot.'}` : '';
+      : failed.length ? `${failed.map(({book})=>name(book)).join(', ')} depth unavailable. ${available.length ? 'Only loaded exchanges are shown.' : 'Showing depth from the published snapshot.'}` : '';
     $('sm-depth-status').textContent = status;
     $('sm-depth-status').hidden = !status;
     $('sm-depth-retry').hidden = !failed.length || report?.demo === true;
@@ -243,11 +298,22 @@
         featured:focused.classList.contains('sm-bet-link')} : null;
       detailSignature = signature; detailVersion++;
       const url = report.demo ? null : safeLink(offer.url);
-      $('selection-content').innerHTML = `<div class="sm-detail"><div class="sm-detail-heading"><div class="sm-detail-support"><strong>${esc(dollars(offer.supportStake))}</strong><span>Supporting stake</span></div><div class="sm-detail-event"><span class="sm-sport">${esc(row.sport.toUpperCase())} &middot; ${esc(outcomeFor(row))}</span><h2 id="sm-detail-title" tabindex="-1">${esc(title(row.player))}</h2><p>${esc(row.game.toUpperCase())} &middot; ${esc(time(row.startsAt))}</p></div></div>
-        <div class="sm-featured-offer"><div class="sm-featured-selection">${bookLogo(offer.book)}<div><strong>${esc(title(row.player))}</strong><span>${esc(outcomeFor(row))} &middot; ${esc(name(offer.book))}</span></div></div><div class="sm-featured-price"><strong>${esc(odds(offer.odds))}</strong><span>Book odds</span></div>${url ? `<a class="sm-bet-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open book <span aria-hidden="true">&#8599;</span></a>` : ''}</div>
-        <div class="sm-detail-metrics"><div><strong>${esc(odds(offer.weightedOdds))}</strong><span>Resting orders avg</span></div><div class="sm-advantage"><strong>${esc(percent(offer.priceAdvantagePct))}</strong><span>Price advantage</span></div><div><strong>${offer.venues.length}</strong><span>Exchange${offer.venues.length === 1 ? '' : 's'} supporting</span></div></div>
-        <section class="sm-orderbook" aria-labelledby="sm-depth-title"><div class="sm-depth-toolbar"><h3 id="sm-depth-title">Behind the price</h3><button id="sm-depth-retry" type="button" hidden>Retry depth</button></div><div id="sm-depth-levels"></div><p id="sm-depth-status" class="sm-depth-status" role="status" hidden></p><div class="sm-venue-actions">${report.demo ? '' : offer.venues.map(venue=>`<button type="button" data-depth-book="${venue.book}">${bookLogo(venue.book)}${esc(name(venue.book))} order book <span aria-hidden="true">&#8599;</span></button>`).join('')}</div></section>
-        <details class="sm-detail-section" data-section="offers"><summary>Compare sportsbook offers <span>${alternatives.length}</span></summary><ul class="sm-offers">${alternatives.map(alternative=>`<li${alternative.book===offer.book ? ' class="is-selected"' : ''}><span class="sm-alternative-book">${bookLogo(alternative.book)}${offerMarkup(alternative)}</span><span class="sm-offer-context"><span>${esc(dollars(alternative.supportStake))} support</span><small>${esc(percent(alternative.priceAdvantagePct))} price advantage</small></span></li>`).join('')}</ul><p class="sm-detail-footnote">Fresh offers on this outcome. The highlighted book meets every active filter.</p></details>
+      $('selection-content').innerHTML = `<div class="sm-detail">
+        <div class="sm-featured-offer">
+          <div class="sm-detail-event">
+            <span class="sm-sport">${esc(row.sport.toUpperCase())} &middot; ${esc(pickLabel(row))}</span>
+            <h2 id="sm-detail-title" tabindex="-1">${esc(title(row.player))}</h2>
+            <p>${esc(row.game.toUpperCase())} &middot; ${esc(time(row.startsAt))}</p>
+          </div>
+          <div class="sm-featured-price"><strong>${esc(odds(offer.odds))}</strong><span>${bookLogo(offer.book)}${esc(name(offer.book))}</span></div>
+          ${url ? `<a class="sm-bet-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open book <span aria-hidden="true">&#8599;</span></a>` : ''}</div>
+        <div class="sm-detail-metrics">
+          <div><strong>${esc(dollars(offer.supportStake))}</strong><span>${title(row.side)} support</span></div>
+          <div><strong>${esc(odds(offer.weightedOdds))}</strong><span>Resting ${title(row.side)} avg</span></div>
+          <div class="sm-advantage"><strong>${esc(percent(offer.priceAdvantagePct))}</strong><span>Price advantage</span></div>
+        </div>
+        <section class="sm-orderbook" aria-labelledby="sm-depth-title"><div class="sm-depth-toolbar"><h3 id="sm-depth-title">${oppositeSide(row.side)} depth by price</h3><button id="sm-depth-retry" type="button" hidden>Retry depth</button></div><div id="sm-depth-levels"></div><p id="sm-depth-status" class="sm-depth-status" role="status" hidden></p><div class="sm-venue-actions">${report.demo ? '' : offer.venues.map(venue=>`<button type="button" data-depth-book="${venue.book}">${bookLogo(venue.book)}${esc(name(venue.book))} order book <span aria-hidden="true">&#8599;</span></button>`).join('')}</div></section>
+        <details class="sm-detail-section" data-section="offers"><summary>Compare sportsbook offers <span>${alternatives.length}</span></summary><ul class="sm-offers">${alternatives.map(alternative=>`<li${alternative.book===offer.book ? ' class="is-selected"' : ''}><span class="sm-alternative-book">${bookLogo(alternative.book)}${offerMarkup(alternative)}</span><span class="sm-offer-context"><span>${esc(dollars(alternative.oppositeStake))} ${oppositeSide(row.side)} depth · ${esc(dollars(alternative.supportStake))} support</span><small>${esc(percent(alternative.priceAdvantagePct))} price advantage</small></span></li>`).join('')}</ul><p class="sm-detail-footnote">Fresh offers on this outcome. The highlighted book meets every active filter.</p></details>
         <details class="sm-detail-section sm-history" data-section="history"><summary>Support over time <span>${Number.isInteger(offer.history?.observations) ? offer.history.observations : 0} captures</span></summary>${chart(offer.history,offer.book,now)}</details>
         <p class="sm-detail-footnote">Snapshot observed ${esc(time(offer.observedAt))}. Pending orders, before fees. Price advantage is a payout comparison, not estimated EV.</p></div>`;
       for (const element of $('selection-content').querySelectorAll('details')) element.open = expanded.includes(element.dataset.section);
@@ -278,7 +344,10 @@
     $('book-count').textContent = new Set(all.flatMap(group=>group.alternatives.map(offer=>offer.book))).size;
     $('venue-count').textContent = new Set(all.flatMap(group=>group.alternatives.flatMap(offer=>offer.venues.map(venue=>venue.book)))).size;
     $('picks-table-wrap').hidden = !groups.length; $('empty-state').hidden = !!groups.length;
-    $('list-caption').textContent = `${visible.length} of ${groups.length} selections \u00b7 Best qualifying price${selected.book ? ` at ${name(selected.book)}` : ' across books'} \u00b7 Highest support first`;
+    const depthLabel = selected.side ? oppositeSide(selected.side) : 'Opposite';
+    $('depth-label').textContent = selected.side ? `Min. ${depthLabel} depth ($)` : 'Min. opposite depth ($)';
+    $('sort-filter').options[0].textContent = depthLabel + ' depth';
+    $('list-caption').textContent = `${visible.length} of ${groups.length} selections \u00b7 Best qualifying price${selected.book ? ` at ${name(selected.book)}` : ' across books'}`;
     $('show-more').hidden = visible.length>=groups.length;
     $('show-more').textContent = `Show ${Math.min(50,groups.length-visible.length)} more`;
     const stale = !currentReport(report,now);
@@ -340,8 +409,8 @@
   root.refreshSharpMoney = refresh;
   $('refresh').addEventListener('click',refresh);
   function changeFilters() { visibleLimit = 50; $('support-custom-label').hidden = $('support-preset').value !== 'custom'; render(); }
-  ['sport-filter','book-filter','support-preset','exchange-filter','freshness-filter'].forEach(id => $(id).addEventListener('change',changeFilters));
-  ['search-filter','support-custom','advantage-filter'].forEach(id => $(id).addEventListener('input',changeFilters));
+  ['sport-filter','book-filter','side-filter','sort-filter','support-preset','exchange-filter','freshness-filter'].forEach(id => $(id).addEventListener('change',changeFilters));
+  ['search-filter','depth-filter','support-custom','advantage-filter'].forEach(id => $(id).addEventListener('input',changeFilters));
   $('sport-filter').addEventListener('change',() => { SPORT = $('sport-filter').value; const url = new URL(location.href); if (SPORT) url.searchParams.set('sport',SPORT); else url.searchParams.delete('sport'); history.replaceState(null,'',url); });
   $('show-more').addEventListener('click',() => { visibleLimit += 50; render(); });
   $('back-to-list').addEventListener('click',() => {

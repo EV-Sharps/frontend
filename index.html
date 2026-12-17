@@ -14,8 +14,12 @@
   <meta property="og:image" content="https://www.evsharps.com/assets/screenshots/threes-table.webp">
   <meta property="og:image:alt" content="The NBA threes odds comparison table on +EV Sharps.">
   <link rel="canonical" href="https://www.evsharps.com/">
-  <link rel="stylesheet" href="landing.css?v=20261029-screenshots">
-  <script src="landing.js?v=20261029-screenshots" defer></script>
+  <link rel="stylesheet" href="page-picker.css">
+  <link rel="stylesheet" href="landing.css?v=20261217-pages">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
+  <script src="shared.js" defer></script>
+  <script src="auth.js" defer></script>
+  <script src="landing.js?v=20261217-pages" defer></script>
   <link rel="icon" type="image/x-icon" sizes="16x16 32x32 48x48 64x64 128x128 256x256" href="/favicon.ico?v=20261208-4">
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=20261208-4">
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261208-4">
@@ -28,8 +32,9 @@
   <header class="site-header">
     <div class="shell header-inner">
       <a class="brand" href="./" aria-label="+EV Sharps home"><span>+EV</span> Sharps</a>
+      <div class="select-wrapper" hidden><select id="page-select" aria-label="Pages"></select></div>
       <nav class="site-nav" aria-label="Main navigation"><a href="#free-pages">Free pages</a><a href="faq.html">FAQ</a><a href="pricing.html">Pricing</a></nav>
-      <a class="sign-in" href="profile.html">Sign in <span aria-hidden="true">↗</span></a>
+      <a class="sign-in" href="profile.html?from=home"><span id="home-account">Profile</span> <span aria-hidden="true">↗</span></a>
     </div>
   </header>
 

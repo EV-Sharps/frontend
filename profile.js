@@ -8,6 +8,7 @@ const profileFields = document.getElementById('profile-settings-fields');
 const profileSave = document.getElementById('profile-save');
 const profileReset = document.getElementById('profile-reset');
 const profileSaveStatus = document.getElementById('profile-save-status');
+const startPage = document.getElementById('profile-start-page');
 let savedPreferenceValues = '';
 let savingPreferences = false;
 
@@ -47,7 +48,7 @@ for (const id of ['books-all', 'books-clear']) {
 }
 
 function preferenceValues() {
-	return JSON.stringify(['state-select', 'odds-format-select', 'profile-palette', 'profile-table-scale', 'mobile-dropdown-alignment-select', 'unit-size-input', 'profile-kelly-display', 'profile-kelly-fraction', 'profile-kelly-custom'].map(id => document.getElementById(id).value).concat(selectedProfileBooks()));
+	return JSON.stringify(['profile-start-page', 'state-select', 'odds-format-select', 'profile-palette', 'profile-table-scale', 'mobile-dropdown-alignment-select', 'unit-size-input', 'profile-kelly-display', 'profile-kelly-fraction', 'profile-kelly-custom'].map(id => document.getElementById(id).value).concat(selectedProfileBooks()));
 }
 
 function updatePreferenceState() {
@@ -63,6 +64,19 @@ function updatePreferenceState() {
 
 function loadProfilePreferences() {
 	const metadata = CURR_USER?.metadata || {};
+	startPage.replaceChildren(new Option('Homepage (default)', ''));
+	for (const section of memberPageGroups(CURR_USER.tier)) {
+		const group = document.createElement('optgroup');
+		group.label = section.key === 'account' ? 'Account' : section.label;
+		for (const page of section.pages) {
+			const label = page.label.replace(/^[^a-z0-9]+/i, '');
+			const sport = ['account', 'other'].includes(section.key) || /^(WNBA|CBB|CFB|College)\b/.test(label)
+				? '' : section.key.toUpperCase();
+			group.append(new Option(sport && !label.startsWith(sport) ? `${sport} · ${label}` : label, page.value));
+		}
+		startPage.append(group);
+	}
+	startPage.value = memberStartPage(CURR_USER);
 	for (const input of profileBookList.querySelectorAll('input')) {
 		input.checked = !Array.isArray(metadata.sportsbooks) || metadata.sportsbooks.includes(input.value);
 	}
@@ -120,22 +134,35 @@ function renderProfileAccount() {
 	document.getElementById('discord-username').textContent = CURR_USER.discord_username || identity?.identity_data?.user_name || (connected ? 'Discord account linked' : 'Not connected yet');
 	profileStatus(document.getElementById('profile-discord-status'), connected ? 'Connected' : 'Not linked', connected ? 'success' : 'muted');
 	document.querySelector('#link-discord-btn .btn-text').textContent = connected ? 'Reconnect Discord' : 'Connect Discord';
+	loadBetRoles();
 	loadProfilePreferences();
 }
 
+let displayedAccount;
 async function loadProfilePage() {
 	showProfileState('loading');
 	try {
 		const result = await handleSession();
 		if (result?.redirected) return;
-		if (!ACCESS_TOKEN) { showProfileState('guest'); return; }
+		if (!ACCESS_TOKEN) { displayedAccount = null; showProfileState('guest'); return; }
 		if (!CURR_USER || !CURR_SESSION) throw new Error('Profile unavailable');
+		displayedAccount = CURR_SESSION.user.id;
 		renderProfileAccount();
 		showProfileState('ready');
 	} catch (error) {
 		showProfileState('error');
 	}
 }
+
+window.addEventListener('ev-auth-changed', () => {
+	// Another tab can sign in or switch accounts while a shortcut is suspended.
+	if (document.body.dataset.profileState === 'loading') return;
+	const id = CURR_SESSION?.user?.id || null;
+	if (id !== displayedAccount && (id || displayedAccount)) {
+		betRevision++;
+		loadProfilePage();
+	}
+});
 
 profileForm.addEventListener('input', () => {
 	if (!savingPreferences) profileStatus(profileSaveStatus, updatePreferenceState() ? 'You have unsaved changes.' : 'Your preferences are up to date.');
@@ -181,6 +208,10 @@ profileForm.addEventListener('submit', async event => {
 		};
 		if (sportsbooks.length === profileBooks.length) delete metadata.sportsbooks;
 		else metadata.sportsbooks = sportsbooks;
+		if (startPage.value) {
+			metadata.start_page = startPage.value;
+			if (!memberStartPage({ tier: CURR_USER.tier, metadata })) throw new Error('Choose a valid start page.');
+		} else delete metadata.start_page;
 		savingPreferences = true;
 		profileFields.disabled = true;
 		updatePreferenceState();
@@ -230,6 +261,93 @@ document.getElementById('profile-billing').addEventListener('click', async event
 	}
 });
 
+const betPanel = document.getElementById('discord-bets');
+const betOptions = document.getElementById('discord-bet-options');
+const betStatus = document.getElementById('discord-bet-status');
+const betRetry = document.getElementById('discord-bet-retry');
+let betRevision = 0;
+const betNames = { mlb: 'MLB', nfl: 'NFL', nba: 'NBA', nhl: 'NHL', college: 'College' };
+
+async function discordRequest(path, method, body) {
+	const id = CURR_SESSION?.user?.id;
+	const send = async options => {
+		const token = await getFreshAccessToken(options);
+		if (!token || CURR_SESSION?.user?.id !== id || CURR_USER?.id !== id || displayedAccount !== id) throw new Error('unauthorized');
+		const response = await fetch(`${API_BASE}/api/discord/${path}`, {
+			method, cache: 'no-store', signal: AbortSignal.timeout(15000),
+			headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+			body: body ? JSON.stringify(body) : undefined
+		});
+		if (response.status === 401 && !options) return send({ forceRefresh: true, rejectedToken: token });
+		const data = await response.json();
+		if (!response.ok) throw new Error(data.error);
+		return data;
+	};
+	return send();
+}
+
+function betRoleError(error) {
+	const messages = {
+		reconnect: 'Reconnect Discord above to verify your account and see your notifications.',
+		not_in_guild: 'Join the Discord server, then reload notifications.',
+		unauthorized: 'Sign in again to manage Discord notifications.',
+		sharp_required: 'Bet notifications require a Sharp membership.',
+		rate_limited: 'Discord is busy. Wait a moment, then try again.',
+		permissions: 'The bot needs permission to manage these roles. Please contact support.'
+	};
+	profileStatus(betStatus, messages[error.message] || 'Could not confirm your Discord settings. Reload to check your roles.', 'error');
+	betRetry.hidden = ['reconnect', 'sharp_required', 'unauthorized'].includes(error.message);
+}
+
+async function loadBetRoles() {
+	const revision = ++betRevision;
+	betOptions.replaceChildren();
+	betRetry.hidden = true;
+	betPanel.hidden = CURR_USER?.tier !== 'sharp';
+	if (betPanel.hidden) return;
+	if (!CURR_USER.discord_id && !CURR_SESSION.user.identities?.some(item => item.provider === 'discord')) {
+		profileStatus(betStatus, 'Connect Discord above to choose your sports.');
+		return;
+	}
+	profileStatus(betStatus, 'Checking Discord roles…');
+	try {
+		const { roles } = await discordRequest('bet-roles', 'GET');
+		if (revision !== betRevision) return;
+		const labels = Object.entries(betNames).map(([sport, name]) => {
+			if (typeof roles?.[sport] !== 'boolean') throw new Error('invalid_response');
+			const label = document.createElement('label');
+			const input = document.createElement('input');
+			input.type = 'checkbox';
+			input.value = sport;
+			input.checked = roles[sport];
+			label.append(input, name);
+			return label;
+		});
+		betOptions.replaceChildren(...labels);
+		profileStatus(betStatus, '');
+	} catch (error) {
+		if (revision === betRevision) betRoleError(error);
+	}
+}
+betRetry.addEventListener('click', loadBetRoles);
+betOptions.addEventListener('change', async event => {
+	const input = event.target;
+	const sport = input.value, enabled = input.checked, revision = betRevision;
+	for (const box of betOptions.querySelectorAll('input')) box.disabled = true;
+	profileStatus(betStatus, 'Updating Discord…');
+	try {
+		const saved = await discordRequest('bet-roles', 'PUT', { sport, enabled });
+		if (revision !== betRevision) return;
+		if (saved.sport !== sport || saved.enabled !== enabled) throw new Error('invalid_response');
+		profileStatus(betStatus, `${betNames[sport]} notifications ${enabled ? 'on' : 'off'}.`, 'success');
+		for (const box of betOptions.querySelectorAll('input')) box.disabled = false;
+	} catch (error) {
+		if (revision !== betRevision) return;
+		input.checked = !enabled;
+		betRoleError(error);
+	}
+});
+
 document.getElementById('link-discord-btn').addEventListener('click', async event => {
 	const button = event.currentTarget;
 	const text = button.querySelector('.btn-text');
@@ -242,9 +360,8 @@ document.getElementById('link-discord-btn').addEventListener('click', async even
 	spinner.hidden = false;
 	profileStatus(status, '');
 	try {
-		const { data, error } = await SB.auth.getSession();
-		if (error || !data?.session?.user?.id) throw new Error();
-		const url = `${API_BASE}/api/discord/login?user_id=${encodeURIComponent(data.session.user.id)}`;
+		const { url } = await discordRequest('login', 'POST');
+		if (!url) throw new Error();
 		if (IS_PACKAGED_APP && window.EVNative) {
 			await window.EVNative.openExternal(url);
 			button.disabled = false;
@@ -267,6 +384,7 @@ if (profileParams.has('discordSuccess') || discordError) {
 	const messages = {
 		not_in_guild: 'Your Discord account is linked. Join our server using the link below, then reconnect Discord to refresh your membership roles.',
 		cancelled: 'Discord connection was canceled. You can try again below.',
+		expired: 'Your Discord connection expired. Please reconnect below.',
 		missing_code: 'Discord could not be connected. Please try again below.'
 	};
 	profileStatus(notice, discordError ? messages[discordError] || 'Discord could not be connected. Please try again.' : 'Your Discord account is now connected.', discordError ? 'error' : 'success');

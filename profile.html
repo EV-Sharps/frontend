@@ -7,7 +7,7 @@
 	<title>Your Profile | +EV Sharps</title>
 	<meta name="description" content="Manage your +EV Sharps membership, betting preferences, and Discord connection.">
 	<link href="style.css?v=20261211-scrollbar-2" rel="stylesheet">
-	<link href="profile.css" rel="stylesheet">
+	<link href="profile.css?v=20261217-1" rel="stylesheet">
 	<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 	<script async src="https://www.googletagmanager.com/gtag/js?id=G-FX06BZ5MRL"></script>
 	<script>
@@ -92,6 +92,10 @@
 						<div class="profile-panel-heading"><span class="profile-section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></svg></span><div><h2 id="preferences-heading">Site &amp; betting preferences</h2><p>A familiar setup on every odds page.</p></div></div>
 						<form id="profile-preferences-form">
 							<fieldset id="profile-settings-fields" aria-labelledby="preferences-heading">
+								<div class="profile-setting">
+									<div><label for="profile-start-page">Start page</label><p id="start-page-help">Open this page when you visit the homepage or use a home screen shortcut while signed in.</p></div>
+									<div class="profile-field"><select id="profile-start-page" aria-describedby="start-page-help"></select></div>
+								</div>
 								<div class="profile-setting"><div><label for="state-select">Your state</label><p id="state-help">Open direct betslip links for your location.</p></div><div class="profile-field"><select id="state-select" aria-describedby="state-help">
 								<option value="">-- Select --</option>
 								<option value="AL">Alabama</option>
@@ -174,6 +178,13 @@
 							<div class="profile-card-top"><h2 id="discord-heading"><img src="logos/discord.png" alt="" width="23" height="23">Discord</h2><span id="profile-discord-status" class="profile-pill"></span></div><p id="discord-username" class="profile-discord-name">Not connected</p><p>Link your account to receive the channels included in your membership.</p>
 							<button type="button" id="link-discord-btn" class="profile-button"><span class="btn-text">Connect Discord</span><span class="spinner" hidden aria-hidden="true"></span></button><p id="discord-action-status" class="profile-action-status" role="status" aria-live="polite"></p>
 							<p class="profile-discord-help">Joined after subscribing? Reconnect to refresh your roles.</p><a href="https://discord.gg/QJdYDk3KBm" target="_blank" rel="noopener noreferrer">Join the server <span aria-hidden="true">&#8599;</span></a>
+							<section id="discord-bets" aria-labelledby="discord-bets-title" hidden>
+								<h3 id="discord-bets-title">Bet notifications</h3>
+								<p>Choose which bet alerts you want in Discord. Changes save immediately.</p>
+								<div id="discord-bet-options"></div>
+								<p id="discord-bet-status" class="profile-action-status" role="status" aria-live="polite"></p>
+								<button type="button" class="profile-button" id="discord-bet-retry" hidden>Reload notifications</button>
+							</section>
 						</section>
 					</aside>
 				</div>
@@ -184,6 +195,6 @@
 	</div>
 	<script src="shared.js"></script>
 	<script src="auth.js"></script>
-	<script src="profile.js"></script>
+	<script src="profile.js?v=20261217-1"></script>
 </body>
 </html>

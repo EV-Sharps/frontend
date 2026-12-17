@@ -13,13 +13,56 @@
     link.href = url.pathname + url.search + url.hash;
   }
   document.querySelectorAll('a[href]').forEach(preserveReferral);
-  if (validRef) {
-    const packaged = window.EV_APP_CONFIG?.packaged === true;
-    const local = !packaged && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-    window.API_BASE = local ? 'http://localhost:5001' : (packaged && window.EV_APP_CONFIG.apiBase || 'https://api-production-3a3b.up.railway.app');
-    const script = document.createElement('script');
-    script.src = new URL('referrals.js?v=20261013', document.currentScript?.src || location.href).href;
-    document.head.append(script);
+  // shared.js captures referrals. Keep campaign links and section anchors intact.
+  const account = document.getElementById('home-account');
+  let revision = 0;
+  let userId = null;
+  let interacted = false;
+  for (const event of ['pointerdown', 'keydown', 'wheel', 'touchstart']) {
+    window.addEventListener(event, () => { interacted = true; }, { once: true, passive: true });
+  }
+  function plainHome() {
+    return !location.search && !location.hash && /^\/(?:index(?:\.html)?)?$/.test(location.pathname);
+  }
+  async function restoreHome() {
+    if (document.visibilityState === 'hidden') return;
+    const current = ++revision;
+    try {
+      const token = await getFreshAccessToken();
+      if (current !== revision) return;
+      userId = token && CURR_SESSION?.user?.id || null;
+      account.textContent = userId ? 'My profile' : 'Sign in';
+      if (!userId) return;
+      // The shared picker saves favorites alongside the member's other preferences.
+      const { data, error } = await SB.from('profiles').select('id,tier,metadata')
+        .eq('id', userId).maybeSingle();
+      if (error || current !== revision || !data || data.id !== userId || CURR_SESSION?.user?.id !== userId) return;
+      CURR_USER = { ...CURR_USER, ...data };
+      if (interacted || !plainHome() || document.visibilityState === 'hidden') return;
+      const page = memberStartPage(data);
+      if (page) location.replace(getPageUrl(page));
+    } catch (_) {
+      // Leave the public page usable during a temporary network or auth outage.
+      if (current === revision) account.textContent = 'Profile';
+    }
+  }
+  if (typeof SB !== 'undefined' && SB?.auth && !IS_PACKAGED_APP) {
+    SB.auth.onAuthStateChange?.((event, session) => {
+      if (event === 'INITIAL_SESSION') return;
+      syncPageSession(session);
+      if (event !== 'SIGNED_OUT' && (session?.user?.id || null) === userId) return;
+      revision++;
+      if (!session) {
+        userId = null;
+        account.textContent = 'Sign in';
+        return;
+      }
+      setTimeout(restoreHome, 0);
+    });
+    window.addEventListener('pageshow', event => { if (event.persisted) restoreHome(); });
+    document.addEventListener('visibilitychange', restoreHome);
+    window.addEventListener('online', restoreHome);
+    restoreHome();
   }
 
   const tabs = [...document.querySelectorAll('[data-preview]')];

@@ -72,6 +72,24 @@ test('a caller can choose a specific same-site destination', async () => {
   assert.equal(JSON.parse(f.storage.get(KEY)).path, '/main?sport=nfl&book=dk#odds');
 });
 
+test('homepage sign-in uses the saved start page for both profile URL formats', async () => {
+  for (const path of ['/profile.html?from=home', '/profile?from=home']) {
+    const start = setup({url: 'https://www.evsharps.com' + path});
+    await start.run('loginWithGoogle()');
+    const callback = setup({url: 'https://www.evsharps.com/profile#access_token=fixture',
+      storage: start.storage, session: {user, access_token:'fixture'}, cleanCallback:true});
+    await callback.run(`
+      const PAGE_SECTIONS = [{pages: [{value:'movement?sport=nhl', tier:'sharp'}]}];
+      function getPageUrl(value) { return './' + value; }
+      upsertProfile = async () => {
+        CURR_USER = {id:CURR_SESSION.user.id, tier:'sharp', metadata:{start_page:'movement?sport=nhl'}};
+      };
+      handleSession();
+    `);
+    assert.deepEqual(callback.calls.redirects, ['/movement?sport=nhl']);
+  }
+});
+
 test('local development preserves .html routes and the local callback origin', async () => {
   const f = setup({url: 'http://localhost:3000/nhl.html?prop=sog&method=power'});
   await f.run('loginWithDiscord()');

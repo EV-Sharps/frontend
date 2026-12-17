@@ -48,7 +48,12 @@ function finishAuthReturn(session) {
 	clearAuthReturn();
 	const age = Date.now() - saved?.created;
 	if (!Number.isFinite(saved?.created) || age < 0 || age > AUTH_RETURN_MAX_AGE) return false;
-	const path = authReturnPath(saved.path);
+	let path = authReturnPath(saved.path);
+	if (path === '/profile?from=home' || path === '/profile.html?from=home') {
+		const page = memberStartPage(CURR_USER);
+		if (!page) return false;
+		path = authReturnPath(getPageUrl(page));
+	}
 	if (!path || path === authReturnPath(window.location.href)) return false;
 	window.location.replace(path);
 	return true;
@@ -79,7 +84,10 @@ try {
 	SB = supabase.createClient(
 		config.url,
 		config.publishableKey,
-		window.EV_APP_CONFIG?.packaged === true ? { auth: { flowType: "pkce", detectSessionInUrl: false } } : undefined
+		{ auth: {
+			persistSession: true, autoRefreshToken: true,
+			...(window.EV_APP_CONFIG?.packaged === true ? { flowType: "pkce", detectSessionInUrl: false } : {})
+		} }
 	);
 	if (window.EV_APP_CONFIG?.packaged === true) window.EVNative?.setAuthClient(SB);
 } catch (e) {
@@ -135,7 +143,7 @@ function syncPageSession(session) {
 			authChangeTimer = null;
 			window.dispatchEvent(new Event('ev-auth-changed'));
 			const current = CURR_SESSION;
-			if (current && CURR_USER?.id !== current.user.id) {
+			if (PAGE !== 'profile' && current && CURR_USER?.id !== current.user.id) {
 				upsertProfile(current).then(() => {
 					if (CURR_SESSION?.user?.id === current.user.id) hydrateAfterProfileLoad();
 				}).catch(() => {});
@@ -308,6 +316,20 @@ const tierOrder = {
 	analyst: 1,
 	sharp: 2
 };
+
+// Only destinations offered by the site navigation can be saved or opened.
+function memberPageGroups(tier) {
+	const rank = tierOrder[tier] ?? 0;
+	return PAGE_SECTIONS.map(section => ({
+		...section, pages: section.pages.filter(page => (tierOrder[page.tier] ?? 0) <= rank)
+	})).filter(section => section.pages.length);
+}
+
+function memberStartPage(profile) {
+	const value = profile?.metadata?.start_page;
+	return value && memberPageGroups(profile.tier).some(group => group.pages.some(page => page.value === value))
+		? value : '';
+}
 
 function fillPricing(tier) {
 	const currentLevel = tierOrder[tier];
@@ -667,7 +689,10 @@ async function handleSession() {
 		if (authButtons) authButtons.style.display = "flex";
 		if (IS_PACKAGED_APP) await window.EVNative?.authReady;
 		listenForPageSession();
-		try { await getFreshAccessToken(); } catch (_) { /* The data loader offers a retry. */ }
+		try { await getFreshAccessToken(); } catch (error) {
+			// An offline launch is not a sign-out. Profile has its own retry panel.
+			if (PAGE === 'profile') throw error;
+		}
 		session = CURR_SESSION;
 		if (session) {
 			if (session.access_token) {

@@ -306,6 +306,67 @@ html.palette-custom body #exclude-options #save-exclude {
     color: var(--palette-bg) !important;
 }
 
+/* Player comparison, including the sticky line column and keyboard navigation. */
+html.palette-custom #player-lines-dialog :is(th, td) {
+    background: var(--palette-bg);
+    border-color: var(--palette-border);
+}
+html.palette-custom #player-lines-dialog tbody th { background: var(--palette-row); }
+html.palette-custom #player-lines-dialog thead th {
+    background: var(--palette-panel);
+    color: var(--palette-muted);
+}
+html.palette-custom #player-lines-dialog tr.is-selected > *,
+html.palette-custom #player-lines-dialog tr[data-comparison-line]:is(:hover, :focus-visible) > * {
+    background: var(--palette-selected);
+}
+html.palette-custom #player-lines-dialog tr.is-selected th {
+    color: var(--palette-accent);
+    box-shadow: inset 3px 0 var(--palette-accent);
+}
+html.palette-custom #player-lines-dialog :is(.player-lines-scroll, tr):focus-visible,
+html.palette-custom #table .tabulator-row.player-line-target { outline-color: var(--palette-accent); }
+html.palette-custom body :is(.player-lines-tabs, .nhl-history-tabs) button[aria-selected="true"] {
+    background: var(--palette-selected) !important;
+    border-color: var(--palette-accent) !important;
+    color: var(--palette-accent) !important;
+}
+html.palette-custom #player-lines-dialog :is(.player-lines-header p, .player-lines-title-row > span,
+    .player-lines-legend, .player-lines-empty, .player-lines-liquidity) { color: var(--palette-muted); }
+html.palette-custom #player-lines-dialog .player-lines-navigation-status { color: var(--palette-accent); }
+html.palette-custom #player-line-reveal-notice {
+    background: var(--palette-selected);
+    color: var(--palette-text);
+}
+
+/* Player details loaded on demand. Keep series and outcome colors intact. */
+html.palette-custom body :is(.player-history-dialog, #card-modal-inner, .player-movement, .price-history) {
+    background: var(--palette-panel);
+    border-color: var(--palette-border);
+    color: var(--palette-text);
+}
+html.palette-custom body :is(.nhl-history-tabs, .nhl-history-ranges, .nhl-history-stats > div,
+    .pm-metrics > div, .price-history-scales, .price-history-metrics > div) {
+    background: var(--palette-row);
+    border-color: var(--palette-border);
+}
+html.palette-custom body :is(.nhl-history-header, .nhl-history-footer, .pm-picker) { border-color: var(--palette-border); }
+html.palette-custom body :is(.player-history-title, .pm-metrics strong, .price-history-heading h3,
+    .price-history-metrics strong) { color: var(--palette-text); }
+html.palette-custom body .price-history-metrics [data-price-move] { color: var(--palette-accent); }
+html.palette-custom body :is(.nhl-history-context, .nhl-history-stats span, .nhl-history-note, .nhl-history-legend,
+    .nhl-history-empty, .pm-toolbar label, .pm-status, .pm-metrics span, .pm-metrics small, .pm-reference,
+    .pm-picker legend, .pm-footnote, .price-history-context, .price-history-focus, .price-history-compare,
+    .price-history-metrics span, .price-history-metrics small, .price-history-note, .price-history-footnote,
+    .price-history-empty) { color: var(--palette-muted); }
+html.palette-custom body .pm-books label {
+    background: var(--palette-row);
+    border-color: var(--palette-border);
+    border-bottom-color: var(--pm-book-color);
+}
+html.palette-custom body :is(.pm-books, .price-history-compare) input { accent-color: var(--palette-accent); }
+html.palette-custom body .price-history-books button { border-bottom-color: var(--price-book-color) !important; }
+
 /* PM previews and full order books. Outcome and exchange colors identify data. */
 html.palette-custom body :is(#orderbook-preview, #novig-depth-dialog, #main-depth-dialog, #nba-prop-depth-dialog) {
     background: var(--palette-panel);

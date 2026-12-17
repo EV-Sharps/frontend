@@ -127,6 +127,32 @@ class PaletteTests(unittest.TestCase):
         self.table()
         self.assertEqual(self.palette(), 'default')
 
+    def test_player_comparison_follows_palette_on_table_and_cards(self):
+        for view, width in [('table', 1440), ('mobile', 390)]:
+            self.page.set_viewport_size({'width': width, 'height': 844})
+            self.table(view)
+            root = '#table' if view == 'table' else '#card-container'
+            self.page.locator(root + ' .player-lines-trigger').filter(has_text='Test Guard').first.click()
+            dialog = '#player-lines-dialog '
+            self.page.locator(dialog + 'tr.is-selected').wait_for()
+            self.page.mouse.move(0, 0)
+            selectors = ['thead th', 'tbody tr:not(.is-selected) td', 'tr.is-selected td', 'tr.is-selected th']
+            def surfaces():
+                return [self.style(dialog + selector) for selector in selectors]
+            baseline = surfaces()
+            best = self.style(dialog + '.is-best > span', 'color')
+            for name, (bg, panel, row, accent) in PALETTES.items():
+                self.page.evaluate('(name) => EVPalette.preview(name)', name)
+                head, price, selected, line = surfaces()
+                self.assertEqual((head, price), (rgb(panel), rgb(bg)))
+                self.assertEqual(line, selected)
+                self.assertNotEqual(price, selected)
+                self.assertEqual(self.style(dialog + 'tr.is-selected th', 'color'), rgb(accent))
+                self.assertEqual(self.style(dialog + '[aria-selected="true"]', 'color'), rgb(accent))
+                self.assertEqual(self.style(dialog + '.is-best > span', 'color'), best)
+            self.page.evaluate("EVPalette.preview('default')")
+            self.assertEqual(surfaces(), baseline)
+
     def test_table_mobile_default_restore_and_semantic_colors(self):
         self.table()
         selectors = ['body', '#header', 'footer', '.tabulator-header', '.tabulator-row', '.tabulator-row-even', '#header-view-select']

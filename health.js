@@ -118,13 +118,17 @@
     if (report.pause) notices.push('ProphetX received HTTP 403. Retry after ' + when(report.at + report.pause) + '.');
     $('notice').hidden = !notices.length; $('notice').textContent = notices.join(' ');
     $('metrics').replaceChildren();
-    for (const [title, value] of [
+    const balance = report.balance;
+    for (const [title, value, observed] of [
       ['Needs attention', report.rows.filter(issue).length + ' / ' + report.rows.length],
-      ['API credits today', number(report.credits)], ['Queued batches', number(report.queue)],
+      ['API credits today', number(report.credits)],
+      ['Plan credits left', balance ? number(balance.remaining) : 'Unavailable', balance?.at],
+      ['Queued batches', number(report.queue)],
       ['Loop memory', report.rss == null ? 'Unavailable' : (report.rss / 1048576).toFixed(0) + ' MB']
     ]) {
       const box = add($('metrics'), 'div', '');
       add(box, 'dt', title); add(box, 'dd', value);
+      if (observed) add(box, 'small', 'Updated ' + age(observed)).title = when(observed);
     }
     const sport = $('league').value;
     $('league').replaceChildren(new Option('All sports', ''));

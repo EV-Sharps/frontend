@@ -979,7 +979,9 @@ function updateExistingCard(card, rowData) {
 
 	const evContent = evCardFormatter(rowData);
 	const sport = rowData.sport || SPORT || "nba";
-	const avgMin = ["nhl", "atgs", "atgs2", "fgs"].includes(PAGE) ? rowData.avgTOI : rowData.avgMin;
+	const nhlPlayer = ["nhl", "atgs", "atgs2", "fgs"].includes(PAGE);
+	const avgMin = nhlPlayer ? rowData.avgTOI : rowData.avgMin;
+	const ppUnit = nhlPlayer && /^(?:pp\s*)?([12])$/i.exec(String(rowData.ppLine ?? "").trim())?.[1];
 	let team = rowData.teamId || rowData.team;
 	let teamImg = getTeamImg(sport, team);
 	let player = title(rowData.player);
@@ -1034,6 +1036,7 @@ function updateExistingCard(card, rowData) {
 			${isCollege ? gameImg : teamImg}
 			<div style="font-size: 0.7rem;display:flex;flex-direction:column;text-align:center;">
 				<span class="pos">${rowData.pos || ""}</span>
+				${ppUnit ? `<span class="card-pp-line" title="Power play unit ${ppUnit}">PP${ppUnit}</span>` : ""}
 				<span class="bats">${(PAGE === "dingers") ? rowData.bats : avgMin || ""}</span>
 			</div>
 			<span class="player-name">${playerLinesName(rowData, player)}${typeof nbaLineupBadge === "function" ? nbaLineupBadge(rowData, sport) : ""}</span>

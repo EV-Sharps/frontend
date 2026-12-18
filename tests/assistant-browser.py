@@ -74,6 +74,7 @@ def check(browser, base, width, local=True):
         toggle = guide.get_by_role('button', name=provider, exact=True)
         toggle.click()
         expect(toggle).to_have_attribute('aria-pressed', 'true')
+        expect(guide.get_by_role('note').filter(has_text='Watch for fake apps')).to_be_visible()
         expect(guide.locator('.assistant-connector-steps:visible')).to_have_count(1)
         expect(guide.locator('#assistant-claude-client-id')).to_be_visible(visible=provider == 'Claude')
         expect(guide.locator('#assistant-connector-copy-status')).to_be_empty()

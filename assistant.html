@@ -6,7 +6,7 @@
   <title>Ask AI | +EV Sharps</title>
   <meta name="description" content="Ask questions about +EV Sharps odds, hit rates and historical devig presets.">
   <link rel="stylesheet" href="style.css?v=20261211-scrollbar-2">
-  <link rel="stylesheet" href="assistant.css?v=20261217.1">
+  <link rel="stylesheet" href="assistant.css?v=20261217.2">
   <link rel="icon" type="image/x-icon" sizes="16x16 32x32 48x48 64x64 128x128 256x256" href="/favicon.ico?v=20261208-4">
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=20261208-4">
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261208-4">
@@ -38,6 +38,7 @@
           <button type="button" aria-controls="assistant-chatgpt-setup" aria-pressed="false">ChatGPT</button>
           <button type="button" aria-controls="assistant-claude-setup" aria-pressed="true">Claude</button>
         </div>
+        <p class="assistant-connector-warning" role="note"><strong>Watch for fake apps.</strong> Anyone can copy an app name. Use the server URL below and only approve connections you started yourself. If a request is unexpected, cancel it. Never paste passwords, sign-in codes or client secrets into a chat.</p>
         <div id="assistant-chatgpt-setup" hidden>
           <p class="assistant-guide-intro">Use ChatGPT on the web. Your account or workspace must allow custom MCP servers.</p>
           <ol class="assistant-connector-steps">
@@ -45,7 +46,7 @@
             <li><strong>Name it EV Sharps.</strong><p>Under <strong>Connection</strong>, paste this server URL.</p>
               <div class="assistant-connector-copy"><code id="assistant-chatgpt-url">https://api-production-3a3b.up.railway.app/mcp</code><button type="button" data-assistant-copy="assistant-chatgpt-url" data-copy-label="Server URL" aria-label="Copy ChatGPT server URL" hidden>Copy</button></div>
             </li>
-            <li><strong>Choose OAuth.</strong><p>Use automatic discovery and select <strong>Dynamic client registration</strong> if asked. If ChatGPT requires a client ID or secret, stop and <a href="mailto:plusevsharps@gmail.com">contact support</a>.</p></li>
+            <li><strong>Choose OAuth.</strong><p>Use automatic discovery and select <strong>Dynamic client registration (DCR)</strong> if asked. A message that CIMD is unavailable is expected. If ChatGPT requires a client ID or secret, stop and <a href="mailto:plusevsharps@gmail.com">contact support</a>.</p></li>
             <li><strong>Connect your account.</strong><p>Review the permissions and choose <strong>Create as a plugin</strong>. Install or connect when prompted. Sign in with your Sharp account and choose <strong>Allow connection</strong>.</p></li>
             <li><strong>Start a new chat.</strong><p>Type <strong>@</strong> and select <strong>EV Sharps</strong> from the list. Then send your question.</p></li>
           </ol>

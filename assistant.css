@@ -70,6 +70,8 @@ html:has(.assistant-page) { height: auto; overflow: auto; }
 .assistant-guide-coverage p { margin: 5px 0 0; }
 .assistant-connector-switch { margin: 0 0 16px; max-width: 340px; }
 .assistant-connector-switch button { flex: 1; min-height: 44px; border-radius: 8px; font-size: 14px; }
+.assistant-connector-warning { margin: 0 0 16px; padding: 10px 14px; border-left: 3px solid #e7b458; border-radius: 4px; background: #e7b45812; color: #d8e5f3; font-size: 13px; line-height: 1.6; }
+.assistant-connector-warning strong { color: #ffcf81; }
 .assistant-connector-steps { margin: 0; padding-left: 24px; color: #d8e5f3; font-size: 14px; line-height: 1.65; }
 .assistant-connector-steps > li { padding-left: 5px; margin: 0 0 20px; }
 .assistant-connector-steps > li::marker { color: #80e0c3; font-weight: 650; }

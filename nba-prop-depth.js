@@ -14,11 +14,11 @@
   const price = n => `${n >= 0 || Math.abs(n) === 100 ? '+' : '-'}${Math.abs(n).toLocaleString('en-US')}`;
   const money = n => n > 0 && n < 1 ? '<$1' : '$' + Math.floor(n + Number.EPSILON * n * 4).toLocaleString('en-US');
   const signed = n => n > 0 ? `+${n}` : String(n || 0);
-  const easternDate = ms => new Intl.DateTimeFormat('en-CA', {timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(ms);
+  const easternDate = new Intl.DateTimeFormat('en-CA', {timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format;
   const tokenOf = () => typeof ACCESS_TOKEN === 'string' ? ACCESS_TOKEN : '';
   const payloadOf = () => typeof RES === 'object' && RES ? RES : {};
   const sportOf = () => typeof SPORT === 'string' ? SPORT : '';
-  const accessKey = () => JSON.stringify([tokenOf(), typeof CURR_USER === 'object' ? CURR_USER?.id : null, typeof CURR_USER === 'object' ? CURR_USER?.tier : null]);
+  const accessKey = () => JSON.stringify([typeof CURR_USER === 'object' ? CURR_USER?.id : null, typeof CURR_USER === 'object' ? CURR_USER?.tier : null]);
   const lazy = {access: undefined, generation: 0, cache: new Map(), pending: new Map(), errors: new Map()};
   const state = {dialog: null, row: null, opener: null, book: 'all', mode: 'available', timer: null};
 
@@ -48,11 +48,11 @@
   }
 
   function resetAccess() {
-    const access = accessKey();
-    if (access !== lazy.access) {
+    const access = accessKey(), token = tokenOf();
+    if (token !== lazy.token || access !== lazy.access) {
       for (const pending of lazy.pending.values()) pending.controller.abort();
       lazy.cache.clear(); lazy.pending.clear(); lazy.errors.clear();
-      lazy.access = access; lazy.generation++;
+      lazy.token = token; lazy.access = access; lazy.generation++;
       if (state.dialog?.open) state.dialog.close();
       if (state.dialog) {
         state.dialog.querySelector('.nba-prop-depth-content').replaceChildren();
@@ -61,7 +61,7 @@
       }
       state.row = null;
     }
-    return access;
+    return lazy.generation;
   }
 
   function context(row, payload, book, options = {}) {
@@ -129,7 +129,8 @@
     pending.promise = Promise.resolve().then(async () => {
       const url = new URL('/api/nba-prop-depth', typeof API_BASE === 'string' ? API_BASE : root.location.origin);
       for (const key of ['book', 'game', 'player', 'prop', 'line', 'start']) url.searchParams.set(key, ctx[key]);
-      const response = await root.fetch(url.toString(), {headers:{Authorization:`Bearer ${tokenOf()}`}, signal:controller.signal});
+      const init = {headers:{Authorization:`Bearer ${tokenOf()}`}, signal:controller.signal};
+      const response = await (root.NovigDepth?.fetchDepth ? root.NovigDepth.fetchDepth(url, init) : root.fetch(url.toString(), init));
       if (!response.ok) throw new Error(response.status === 401 || response.status === 403
         ? 'Sharp access is required. Sign in again to continue.' : response.status === 404
           ? 'This order book expired or is no longer available.' : 'Unable to load this order book. Try again.');
@@ -202,8 +203,7 @@
     if (!row) { refresh(); return; }
     const pending = BOOKS.filter(book => state.book === 'all' || state.book === book).map(book => load(row, payloadOf(), book, {retry}));
     refresh();
-    await Promise.all(pending);
-    refresh();
+    await Promise.all(pending.map(request => request.then(refresh)));
   }
 
   function ensureDialog() {

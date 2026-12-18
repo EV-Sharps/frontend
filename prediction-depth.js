@@ -206,9 +206,10 @@
       const requests = result.sources.filter(source => source.kind === 'pending').map(source =>
         root.NovigDepth.load(current, payload, {book: source.book, retry, discover: true}));
       const requestGeneration = ++generation, token = accessToken();
-      Promise.allSettled(requests).then(() => {
+      const bookReady = () => {
         if (!destroyed && requestGeneration === generation && token === accessToken()) refresh();
-      });
+      };
+      for (const request of requests) Promise.resolve(request).then(bookReady, bookReady);
       refresh();
     }
     function refresh() {

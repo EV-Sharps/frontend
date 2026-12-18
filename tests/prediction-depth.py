@@ -6,6 +6,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import mkdtemp
 from threading import Thread
+from urllib.parse import parse_qs, urlsplit
 import re
 
 from playwright.sync_api import sync_playwright, expect
@@ -193,10 +194,38 @@ def comparison_checks(browser, base, artifacts):
 def history_checks(browser, base, artifacts):
     page, errors = new_page(browser, base, "atgs")
     payload = with_novig(fixture("nhl", "atgs", "0.5"))
+    # Scorer tabs discover the other books on demand. Hold ProphetX while
+    # Kalshi finishes to confirm the first response renders independently.
+    waiting = []
+
+    def exchange(route):
+        book = parse_qs(urlsplit(route.request.url).query)['book'][0]
+        if book not in ('kal', 'px'):
+            return route.fulfill(status=404, json={})
+        entry = deepcopy(payload['novigDepth']['tor @ bos']['depth alpha'])
+        over, under = entry['sides']
+        under['truncated'] = False
+        if book == 'kal':
+            over['orders'] = [dict(probability='0.08333333', contracts=16.36364)]
+            under['orders'] = [dict(probability='0.90', contracts=250)]
+        else:
+            over['orders'] = [dict(opposite_odds=-1300, opposite_stake_usd='120')]
+            under['orders'] = [dict(opposite_odds=1200, opposite_stake_usd='100')]
+        reply = dict(schemaVersion=1, book=book, player='depth alpha', game='tor @ bos',
+                     start=entry['starts_at'], entry=entry)
+        if book == 'px':
+            waiting.append((route, reply))
+        else:
+            route.fulfill(json=reply)
+
+    page.route('**/api/atgs-depth?*', exchange)
     install_rows(page, payload)
     page.locator('#table .tabulator-cell[tabulator-field="ev"]').click()
     expect(page.locator("#nhl-history-dialog")).to_be_visible()
     page.locator('[data-history-view="orderbooks"]').click()
+    expect_prices(page, ["+1,150", "+1,076", "+1,011", "+1,000", "+900"])
+    assert len(waiting) == 1
+    waiting[0][0].fulfill(json=waiting[0][1])
     expect_prices(page, ["+1,200", "+1,150", "+1,076", "+1,011", "+1,000", "+900"])
     expect_prices(page, ["-1,100", "-1,233", "-1,250", "-1,300"], "under")
     assert side_panel(page).locator(".prediction-depth-source > span").all_text_contents().count("NV") == 3

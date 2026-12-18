@@ -15,7 +15,7 @@
   const EXCHANGES = new Set(['nv', 'novig', 'kal', 'kalshi', 'poly', 'polymarket', 'px', 'prophetx', 'matchbook', 'mb', 'bf', 'betfair']);
   const BOOK_NAMES = {fd: 'FanDuel', dk: 'DraftKings', b365: 'bet365', mgm: 'BetMGM', cz: 'Caesars', fn: 'Fanatics', pn: 'Pinnacle', circa: 'Circa', br: 'BetRivers', hr: 'Hard Rock', espn: 'ESPN BET', bol: 'BetOnline', bv: 'Bovada', fl: 'Fliff', re: 'Rebet'};
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
-  const dollars = value => new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD', maximumFractionDigits: 2}).format(value);
+  const dollars = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD', maximumFractionDigits: 2}).format;
   const percent = value => `${(value * 100).toFixed(2)}%`;
   const american = value => {
     if (!Number.isFinite(value)) return '—';
@@ -206,9 +206,10 @@
     return Date.parse(value);
   }
 
+  const eastern = new Intl.DateTimeFormat('en-US', {timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit'});
   function easternDate(milliseconds) {
     if (!Number.isFinite(milliseconds)) return '';
-    const parts = new Intl.DateTimeFormat('en-US', {timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit'}).formatToParts(new Date(milliseconds));
+    const parts = eastern.formatToParts(milliseconds);
     const get = type => parts.find(part => part.type === type)?.value;
     return `${get('year')}-${get('month')}-${get('day')}`;
   }
@@ -291,11 +292,11 @@
 
   const lazy = {token: undefined, generation: 0, cache: new Map(), pending: new Map(), errors: new Map()};
   const accessToken = () => typeof ACCESS_TOKEN === 'string' ? ACCESS_TOKEN : '';
-  const accessIdentity = () => JSON.stringify([accessToken(), typeof CURR_USER === 'object' ? CURR_USER?.id : null,
+  const accessIdentity = () => JSON.stringify([typeof CURR_USER === 'object' ? CURR_USER?.id : null,
     typeof CURR_USER === 'object' ? CURR_USER?.tier : null]);
   function syncAccess() {
     const token = accessToken(), access = accessIdentity();
-    if (access !== lazy.access) {
+    if (token !== lazy.token || access !== lazy.access) {
       for (const request of lazy.pending.values()) request.controller.abort();
       lazy.cache.clear(); lazy.pending.clear(); lazy.errors.clear();
       lazy.token = token; lazy.access = access; lazy.generation++;
@@ -338,7 +339,7 @@
     if (!date || date !== easternDate(starts) || (row.dt && row.date && row.dt !== row.date)) return denied('Depth does not match this game date.');
     const token = syncAccess();
     // Detail discovery and strict icons share one request/cache; each view applies its own freshness bounds.
-    const key = JSON.stringify([market.sport, provider.book, row.game, row.player, start, token]);
+    const key = JSON.stringify([market.sport, provider.book, row.game, row.player, start, lazy.generation]);
     return {loadable: true, provider, market, manifest, start, observed: options.discover ? -Infinity : observed,
       expires: options.discover ? Infinity : expires, key, token, generation: lazy.generation};
   }
@@ -369,6 +370,19 @@
     return inspectEntry(row, payload, options, payload?.[providerFor(options).field]?.[row?.game]?.[row?.player]);
   }
 
+  // Keep the first request compatible with older APIs. Once advertised, send
+  // selection fields in the body so browser CORS preflights can be reused.
+  const postEndpoints = new Set();
+  async function fetchDepth(url, options) {
+    const endpoint = url.origin + url.pathname;
+    if (postEndpoints.has(endpoint)) {
+      return root.fetch(endpoint, {...options, method: 'POST', body: url.searchParams});
+    }
+    const response = await root.fetch(url.toString(), options);
+    if (response.headers?.get?.('X-Depth-Post') === '1') postEndpoints.add(endpoint);
+    return response;
+  }
+
   function load(row, payload, options = {}) {
     syncAccess();
     const adapter = adapterFor(row);
@@ -390,7 +404,7 @@
       const base = typeof API_BASE === 'string' ? API_BASE : root.location?.origin;
       const url = new URL(context.market.endpoint, base);
       for (const [key, value] of Object.entries({book: context.provider.book, game: row.game, player: row.player, start: context.start})) url.searchParams.set(key, value);
-      const response = await root.fetch(url.toString(), {headers: {Authorization: `Bearer ${context.token}`}, signal: controller.signal});
+      const response = await fetchDepth(url, {headers: {Authorization: `Bearer ${context.token}`}, signal: controller.signal});
       if (!response.ok) {
         const error = new Error('Unable to load this order book. Try again.');
         if (response.status === 404) error.message = 'This order book is no longer available. Refresh the table and try again.';
@@ -548,7 +562,7 @@
 
   function queuePreview(trigger) {
     hidePreview();
-    preview.showTimer = root.setTimeout(() => showPreview(trigger), 180);
+    preview.showTimer = root.setTimeout(() => showPreview(trigger), 70);
   }
 
   function createTrigger(getRow, options = {}) {
@@ -570,9 +584,11 @@
     button.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); open(getRow(), button, {book: provider.book}); });
     if (!state.iconTimer) state.iconTimer = root.setInterval(() => {
       const payload = pagePayload();
+      const rows = new Set(Array.isArray(payload.data) ? payload.data : []);
       document.querySelectorAll('.nv-depth-trigger').forEach(trigger => {
         const provider = providerFor({book: trigger.dataset.depthBook});
-        const result = inspect(currentRow(payload, trigger.novigDepthRow?.() || null), payload, {book: provider.book});
+        const row = trigger.novigDepthRow?.() || null;
+        const result = inspect(rows.has(row) ? row : currentRow(payload, row), payload, {book: provider.book});
         trigger.disabled = !result.available && !result.loadable;
         if (!trigger.disabled) trigger.removeAttribute('title');
         else trigger.title = result.reason;
@@ -859,7 +875,7 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', enhanceCards, {once: true});
     else enhanceCards();
   }
-  const api = {scorerMarket, MAX_AGE_MS, MIN_SIGNAL_STAKE_USD, formatter, open, close, refresh, inspect, load, normalizeOrders, compareOrders, bestBook, safeLink, quoteLink, timestamp, easternDate, impliedFraction,
+  const api = {scorerMarket, MAX_AGE_MS, MIN_SIGNAL_STAKE_USD, formatter, open, close, refresh, inspect, load, fetchDepth, normalizeOrders, compareOrders, bestBook, safeLink, quoteLink, timestamp, easternDate, impliedFraction,
     complementProbability, takingOrders, wholeStake, americanFromProbability, renderResult, renderPreview};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.NovigDepth = api;

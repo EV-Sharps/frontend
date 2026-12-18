@@ -219,6 +219,23 @@ test('fresh sidecar outlives stale main marker only in explicit discovery', asyn
   assert.equal(h.requests.length, 1);
 });
 
+test('a server advertising POST lets the next book reuse the endpoint without mixing selections', async () => {
+  const h = harness(), f = fixture();
+  const first = h.depth.load(f.row, f.payload);
+  await flush();
+  h.requests[0].resolve({ok: true, headers: {get: name => name === 'X-Depth-Post' ? '1' : null}, json: async () => f.result});
+  await first;
+  const next = h.depth.load(f.row, f.payload, {book: 'kal', discover: true});
+  await flush();
+  const {url, options} = h.requests[1];
+  assert.equal(url.href, 'https://api.example/api/atgs-depth');
+  assert.equal(options.method, 'POST');
+  assert.equal(options.headers.Authorization, 'Bearer fixture-token');
+  assert.deepEqual(Object.fromEntries(options.body), {book:'kal', game:f.row.game, player:f.row.player, start:f.entry.starts_at});
+  h.respond(1, forBook(f, 'kal'));
+  assert.equal((await next).available, true);
+});
+
 test('healthy hover cache is reused while missing other books load independently', async () => {
   const h = harness(), f = fixture();
   const hover = h.depth.load(f.row, f.payload); await flush(); h.respond(0, f.result); await hover;

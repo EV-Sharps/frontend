@@ -59,8 +59,9 @@ export function registerAssistantMcpRoutes(app, { supabase, getEV, getSnapshotMe
   // This endpoint uses the member's regular website session, never an MCP access token.
   app.get('/api/assistant/mcp/access', boundary, async (req, res) => {
     try {
-      await auth.websiteMember(req.headers.authorization, AbortSignal.timeout(10000));
-      if (req.query.client_id && !config.clients.has(req.query.client_id)) throw new ConnectorError(403, 'This app has not been registered with EV Sharps.');
+      const signal = AbortSignal.timeout(10000);
+      await auth.websiteMember(req.headers.authorization, signal);
+      if (req.query.client_id && !await auth.clientAllowed(req.query.client_id, signal)) throw new ConnectorError(403, 'This app has not been registered with EV Sharps.');
       res.json({ allowed: true, resource: config.resource });
     } catch (error) { fail(res, error); }
   });

@@ -128,6 +128,37 @@ async function serve(t, options = {}) {
 }
 const rpc = (body, access) => ({ method: 'POST', headers: { Authorization: `Bearer ${access}`,
   'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-03-26' }, body: JSON.stringify(body) });
+test('ChatGPT registration requires opt-in, eligible callback and membership on consent and tool requests', async t => {
+  const id = 'cccccccc-cccc-4ccc-accc-cccccccccccc';
+  const header = `Bearer ${await token({ client_id: id })}`;
+  const fixture = membership();
+  const disabled = createConnectorAuth({ config, keySet, supabase: fixture.supabase });
+  await assert.rejects(disabled.authenticate(header), { status: 401 });
+  const f = await serve(t, { env: { ...env, ASSISTANT_MCP_CHATGPT_DCR: 'true' } });
+  let result = { data: true }, checks = 0;
+  f.supabase.rpc = (name, args) => {
+    assert.equal(name, 'evsharps_chatgpt_client');
+    assert.deepEqual(args, { candidate: id });
+    checks++;
+    return { ...result, abortSignal(signal) { assert.ok(signal); } };
+  };
+  const consent = () => f.request('/api/assistant/mcp/access?client_id=' + id,
+    { headers: { Authorization: 'Bearer website-session' } });
+  const access = () => f.request('/mcp', { headers: { Authorization: header } });
+  assert.equal((await consent()).status, 200);
+  assert.equal((await access()).status, 405); // GET is rejected after authentication.
+  assert.equal(checks, 2);
+  f.tiers.set(userA, 'free');
+  assert.equal((await consent()).status, 403);
+  assert.equal((await access()).status, 403);
+  f.tiers.set(userA, 'sharp');
+  result = { data: false };
+  assert.equal((await consent()).status, 403);
+  assert.equal((await access()).status, 401);
+  result = { error: new Error('offline') };
+  assert.equal((await access()).status, 503);
+  assert.equal((await f.request('/mcp', { headers: { Authorization: `Bearer ${await token({ client_id: 'claude' })}` } })).status, 405);
+});
 test('discovery and authentication challenge use configured URLs; origin checks and website token isolation', async t => {
   const f = await serve(t), access = await token();
   const metadata = await (await f.request('/.well-known/oauth-protected-resource/mcp')).json();

@@ -17,6 +17,32 @@ bypass. Access is checked on every MCP request and again after waiting for a
 processing slot. A downgrade denies the next request; already returned results
 cannot be withdrawn from the user's conversation.
 
+## ChatGPT self-service setup for the existing EV Sharps deployment
+
+1. In the Supabase SQL editor, run the updated `assistant-mcp-hook.sql` as postgres.
+   This replaces the EV Sharps hook function and preserves other client rows.
+   Keep the existing Custom Access Token hook enabled. Merge any custom changes
+   to that function first. The callback check expects Supabase's
+   [OAuth client schema](https://github.com/supabase/auth/blob/master/internal/models/oauth_client.go).
+2. Deploy the two updated API files `assistant-mcp.mjs` and `assistant-mcp-auth.mjs`.
+   Set `ASSISTANT_MCP_CHATGPT_DCR=true` on Railway. Keep the existing client IDs
+   for the directory draft and Claude. Leave the current access mode in place
+   for testing. Switching to admin restricts **all** connections to the owner.
+3. In Supabase Authentication → OAuth Server, enable dynamic client registration.
+   This opens registration project-wide. The token hook and Railway only accept
+   dynamic registrations with a single ChatGPT callback. Other clients still
+   require manual approval. Verify that the discovery document below now lists
+   a `registration_endpoint`.
+4. Create a fresh custom MCP plugin on ChatGPT web using the URL below and
+   OAuth dynamic registration. Do not supply credentials. Test `get_data_status`
+   in a new chat and confirm the tool call. If blocked, check Auth logs for
+   registration or token errors. Never allow arbitrary redirect URLs.
+5. For member access, verify `ASSISTANT_MCP_ACCESS_MODE=sharp`, check a Sharp
+   and a free account, then publish the frontend. No Claude changes are needed.
+
+To stop self-service ChatGPT connections, set `ASSISTANT_MCP_CHATGPT_DCR=false`
+and disable Supabase dynamic registration. Keep the token hook enabled.
+
 ## Source and runtime
 
 - `assistant-mcp.mjs`: stateless MCP HTTP endpoint, discovery, consent eligibility,
@@ -219,7 +245,7 @@ website login remains the user's sign-in method; do not ask users to paste login
 JWTs, API keys, service credentials or browser cookies into an app.
 
 1. Enable **Authentication > OAuth Server**. Keep dynamic client registration
-   **off**. Set its Authorization Path to `/assistant-connect.html`, on the
+   **off** until the self-service setup above. Set its Authorization Path to `/assistant-connect.html`, on the
    existing configured Site URL. Deploy that static page and its assets there.
 2. Use an asymmetric Supabase signing key (ES256 or RS256). Test key migration
    separately if the existing project still signs with HS256. Do not delete or
@@ -362,8 +388,8 @@ the hook as security invoker; no role membership or user-access changes are need
 2. Confirm `assistant-mcp-hook.sql` has actually run and
    `public.evsharps_connector_access_token` is enabled under **Authentication >
    Hooks > Custom Access Token**. Running SQL alone does not enable the hook.
-   Merge with an existing hook if one is already configured. The registered
-   ChatGPT client must appear both in the SQL registry and the Railway allowlist.
+   Merge with an existing hook if one is already configured. The
+   manually configured ChatGPT client must appear both in the SQL registry and the Railway allowlist.
 3. Reconnect the EV Sharps account in ChatGPT so it receives a newly issued token.
    Refresh the plugin's MCP metadata, then start a new chat. The tool list should
    include `search_positive_ev`; NHL anytime goal scorers use `sport: "nhl"` and

@@ -1,6 +1,6 @@
 -- Review and run in a TEST Supabase project first. This file is not auto-applied.
 -- If an access-token hook is already configured, merge this logic into that hook.
--- Keep dynamic OAuth client registration OFF; only register the reviewed clients.
+-- Leave dynamic registration off until this hook and the Railway checks are installed.
 begin;
 
 create schema if not exists evsharps_connector;
@@ -34,6 +34,21 @@ do $$ begin
   end if;
 end $$;
 
+-- Check the entire stored redirect list. Supabase stores multiple URLs comma-separated.
+-- Only one exact ChatGPT callback is eligible. Client names and request parameters
+-- are controlled by the registrant and are never proof of a trusted destination.
+create or replace function public.evsharps_chatgpt_client(candidate uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from auth.oauth_clients c
+    where c.id = candidate and c.deleted_at is null and c.registration_type = 'dynamic'
+      and (c.redirect_uris = 'https://chatgpt.com/connector_platform_oauth_redirect'
+        or c.redirect_uris ~ '^https://chatgpt[.]com/connector/oauth/[a-zA-Z0-9_-]+$')
+  );
+$$;
+revoke all on function public.evsharps_chatgpt_client(uuid) from public, anon, authenticated;
+grant execute on function public.evsharps_chatgpt_client(uuid) to supabase_auth_admin, service_role;
+
 create or replace function public.evsharps_connector_access_token(event jsonb)
 returns jsonb language plpgsql stable set search_path = '' as $$
 declare
@@ -48,6 +63,11 @@ begin
     return event; -- Ordinary website/social sign-in and refresh remain unchanged.
   end if;
   select resource_url into resource from evsharps_connector.clients where client_id::text = client;
+  if resource is null and public.evsharps_chatgpt_client(client::uuid) then
+    -- Bind new ChatGPT registrations to the same resource as the reviewed app.
+    select resource_url into resource from evsharps_connector.clients
+      where client_id = 'd90985a0-904d-4bbf-890d-590715ec23a1';
+  end if;
   if resource is null then raise exception 'OAuth client is not registered for EV Sharps'; end if;
   claims := claims || jsonb_build_object('aud', resource, 'role', 'evsharps_mcp',
     'client_id', client, 'evsharps_mcp', true);

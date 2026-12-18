@@ -68,6 +68,8 @@ html:has(.assistant-page) { height: auto; overflow: auto; }
 .assistant-guide-coverage { margin-top: 16px; color: #a7b7cc; font-size: 12px; line-height: 1.65; }
 .assistant-guide-coverage > strong { color: #c9d8e9; font-size: 12px; }
 .assistant-guide-coverage p { margin: 5px 0 0; }
+.assistant-connector-switch { margin: 0 0 16px; max-width: 340px; }
+.assistant-connector-switch button { flex: 1; min-height: 44px; border-radius: 8px; font-size: 14px; }
 .assistant-connector-steps { margin: 0; padding-left: 24px; color: #d8e5f3; font-size: 14px; line-height: 1.65; }
 .assistant-connector-steps > li { padding-left: 5px; margin: 0 0 20px; }
 .assistant-connector-steps > li::marker { color: #80e0c3; font-weight: 650; }

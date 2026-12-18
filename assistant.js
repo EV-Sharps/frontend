@@ -2,23 +2,39 @@
   'use strict';
   PAGE = 'assistant';
   const $ = id => document.getElementById(id);
+  const connectorSwitch = document.querySelector('.assistant-connector-switch');
+  const feedback = $('assistant-connector-copy-status');
+  connectorSwitch.hidden = false;
+  for (const choice of connectorSwitch.children) {
+    choice.addEventListener('click', () => {
+      for (const button of connectorSwitch.children) {
+        button.setAttribute('aria-pressed', String(button === choice));
+        $(button.getAttribute('aria-controls')).hidden = button !== choice;
+      }
+      feedback.textContent = '';
+    });
+  }
   document.querySelectorAll('[data-assistant-copy]').forEach(button => {
     button.hidden = false;
     button.addEventListener('click', async () => {
-      const source = $(button.dataset.assistantCopy), feedback = $('assistant-connector-copy-status');
+      const source = $(button.dataset.assistantCopy);
+      const panel = button.closest('[id$="-setup"]');
+      const app = panel.id === 'assistant-claude-setup' ? 'Claude' : 'ChatGPT';
       if (!source || button.disabled) return;
       button.textContent = 'Copy';
       feedback.textContent = '';
       try {
         await navigator.clipboard.writeText(source.textContent.trim());
+        if (panel.hidden) return;
         button.textContent = 'Copied';
         setTimeout(() => { button.textContent = 'Copy'; }, 2000);
-        feedback.textContent = `${button.dataset.copyLabel} copied. Paste it in Claude.`;
+        feedback.textContent = `${button.dataset.copyLabel} copied. Paste it in ${app}.`;
       } catch (_) {
+        if (panel.hidden) return;
         const selection = window.getSelection(), range = document.createRange();
         range.selectNodeContents(source);
         if (selection) { selection.removeAllRanges(); selection.addRange(range); }
-        feedback.textContent = `${button.dataset.copyLabel} selected. Copy it and paste it in Claude.`;
+        feedback.textContent = `${button.dataset.copyLabel} selected. Copy it and paste it in ${app}.`;
       }
     });
   });

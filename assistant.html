@@ -6,7 +6,7 @@
   <title>Ask AI | +EV Sharps</title>
   <meta name="description" content="Ask questions about +EV Sharps odds, hit rates and historical devig presets.">
   <link rel="stylesheet" href="style.css?v=20261211-scrollbar-2">
-  <link rel="stylesheet" href="assistant.css?v=20261208.3">
+  <link rel="stylesheet" href="assistant.css?v=20261217.1">
   <link rel="icon" type="image/x-icon" sizes="16x16 32x32 48x48 64x64 128x128 256x256" href="/favicon.ico?v=20261208-4">
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=20261208-4">
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261208-4">
@@ -31,10 +31,28 @@
     <div id="assistant-status" class="assistant-notice" role="status">Checking availability…</div>
     <a id="assistant-signin" class="assistant-signin" href="profile" hidden>Sign in to continue</a>
     <div id="assistant-messages" role="log" aria-live="polite" aria-relevant="additions" aria-label="Conversation"></div>
-    <details id="assistant-claude-setup" class="assistant-presets assistant-guide">
-      <summary><span>Use EV Sharps in Claude <span class="assistant-preset-total">Sharp members</span></span><span class="assistant-preset-chevron" aria-hidden="true"></span></summary>
+    <details id="assistant-connector-setup" class="assistant-presets assistant-guide">
+      <summary><span>Connect ChatGPT or Claude <span class="assistant-preset-total">Sharp members</span></span><span class="assistant-preset-chevron" aria-hidden="true"></span></summary>
       <div class="assistant-guide-body assistant-connector-body">
-        <p class="assistant-guide-intro">Connect your EV Sharps account to research odds, line movement and historical results in your own Claude chats.</p>
+        <div class="assistant-preset-topics assistant-connector-switch" role="group" aria-label="Setup instructions" hidden>
+          <button type="button" aria-controls="assistant-chatgpt-setup" aria-pressed="false">ChatGPT</button>
+          <button type="button" aria-controls="assistant-claude-setup" aria-pressed="true">Claude</button>
+        </div>
+        <div id="assistant-chatgpt-setup" hidden>
+          <p class="assistant-guide-intro">Use ChatGPT on the web. Your account or workspace must allow custom MCP servers.</p>
+          <ol class="assistant-connector-steps">
+            <li><strong>Open <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">ChatGPT</a>.</strong><p>Choose <strong>Plugins &rarr; + &rarr; Add custom MCP server</strong>.</p></li>
+            <li><strong>Name it EV Sharps.</strong><p>Under <strong>Connection</strong>, paste this server URL.</p>
+              <div class="assistant-connector-copy"><code id="assistant-chatgpt-url">https://api-production-3a3b.up.railway.app/mcp</code><button type="button" data-assistant-copy="assistant-chatgpt-url" data-copy-label="Server URL" aria-label="Copy ChatGPT server URL" hidden>Copy</button></div>
+            </li>
+            <li><strong>Choose OAuth.</strong><p>Use automatic discovery and select <strong>Dynamic client registration</strong> if asked. If ChatGPT requires a client ID or secret, stop and <a href="mailto:plusevsharps@gmail.com">contact support</a>.</p></li>
+            <li><strong>Connect your account.</strong><p>Review the permissions and choose <strong>Create as a plugin</strong>. Install or connect when prompted. Sign in with your Sharp account and choose <strong>Allow connection</strong>.</p></li>
+            <li><strong>Start a new chat.</strong><p>Type <strong>@</strong> and select <strong>EV Sharps</strong> from the list. Then send your question.</p></li>
+          </ol>
+          <div class="assistant-connector-example"><strong>Try this in ChatGPT</strong><div class="assistant-connector-copy"><p id="assistant-chatgpt-prompt">Use the EV Sharps get_data_status tool to tell me when NBA player props were last updated. If the tool is unavailable, tell me instead of searching the web.</p><button type="button" data-assistant-copy="assistant-chatgpt-prompt" data-copy-label="Example question" aria-label="Copy example question for ChatGPT" hidden>Copy</button></div></div>
+          <p class="assistant-connector-links"><a href="https://developers.openai.com/api/docs/guides/custom-mcp-server" target="_blank" rel="noopener noreferrer">ChatGPT setup guide</a></p>
+        </div>
+        <div id="assistant-claude-setup">
         <ol class="assistant-connector-steps">
           <li><strong>Open Claude's connectors.</strong><p>In <a href="https://claude.ai/" target="_blank" rel="noopener noreferrer">Claude</a>, go to <strong>Customize &rarr; Connectors &rarr; + Add &rarr; Add custom connector</strong>.</p></li>
           <li><strong>Add the EV Sharps server.</strong><p>Paste this into the server URL field, click <strong>Continue</strong>, and use <strong>EV Sharps</strong> as the name.</p>
@@ -48,9 +66,12 @@
           <li><strong>Enable EV Sharps in a chat.</strong><p>Start a new Claude chat. Beside the message box, choose <strong>+ &rarr; Connectors</strong> and turn on <strong>EV Sharps</strong>. Approve the tool request if Claude asks.</p></li>
         </ol>
         <div class="assistant-connector-example"><strong>Try this in Claude</strong><div class="assistant-connector-copy"><p id="assistant-claude-prompt">Use EV Sharps to check which NHL markets are available and when the data was last updated.</p><button type="button" data-assistant-copy="assistant-claude-prompt" data-copy-label="Example question" aria-label="Copy example question for Claude" hidden>Copy</button></div></div>
+        <p class="assistant-connector-note">On a Claude Team or Enterprise account, your organization may need to add the connector first.</p>
+        <p class="assistant-connector-links"><a href="https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp" target="_blank" rel="noopener noreferrer">Claude's setup guide</a></p>
+        </div>
         <p id="assistant-connector-copy-status" class="assistant-connector-copy-status" role="status" aria-live="polite"></p>
-        <p class="assistant-connector-note">Claude's own usage limits apply. These chats do not use your website question allowance. On a Claude Team or Enterprise account, your organization may need to add the connector first.</p>
-        <p class="assistant-connector-links"><a href="assistant-connect.html">Manage or disconnect your connection</a><a href="https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp" target="_blank" rel="noopener noreferrer">Claude's setup guide</a></p>
+        <p class="assistant-connector-note">Your chat app's usage limits apply. These chats do not use your website question allowance.</p>
+        <p class="assistant-connector-links"><a href="assistant-connect.html">Manage or disconnect your connection</a></p>
       </div>
     </details>
     <details id="assistant-guide" class="assistant-presets assistant-guide">
@@ -125,6 +146,6 @@
   <script src="shared.js?v=20261205-assistant-beta"></script>
   <script src="auth.js"></script>
   <script src="assistant-presets.js?v=20261206.1"></script>
-  <script src="assistant.js?v=20261208.2"></script>
+  <script src="assistant.js?v=20261217.1"></script>
 </body>
 </html>

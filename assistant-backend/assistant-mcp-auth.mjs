@@ -1,6 +1,7 @@
 import { createRemoteJWKSet, decodeJwt, jwtVerify } from 'jose';
 
 const ADMIN_USER_ID = 'fdbcf9b5-1350-415c-99cd-87440fbaa164';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export class ConnectorError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -45,6 +46,7 @@ export function connectorConfig(env) {
   const accessMode = env.ASSISTANT_MCP_ACCESS_MODE || 'admin';
   if (!['admin', 'sharp'].includes(accessMode)) throw new Error('ASSISTANT_MCP_ACCESS_MODE must be admin or sharp');
   return { resource: resource.href, origin: resource.origin, issuer: `${provider.origin}/auth/v1`, clients, accessMode,
+    chatgptDcr: env.ASSISTANT_MCP_CHATGPT_DCR === 'true',
     metadataUrl: `${resource.origin}/.well-known/oauth-protected-resource/mcp` };
 }
 
@@ -63,8 +65,17 @@ export function createConnectorAuth({ config, supabase, keySet = createRemoteJWK
     if (error) throw new ConnectorError(503, 'Membership verification is temporarily unavailable.');
     if (data?.tier !== 'sharp') throw new ConnectorError(403, 'An active Sharp membership is required.');
   }
+  async function clientAllowed(id, signal) {
+    if (config.clients.has(id)) return true;
+    if (!config.chatgptDcr || typeof id !== 'string' || !UUID.test(id)) return false;
+    const query = supabase.rpc('evsharps_chatgpt_client', { candidate: id });
+    if (signal) query.abortSignal(signal);
+    const { data, error } = await query;
+    if (error) throw new ConnectorError(503, 'Unable to verify the ChatGPT connection. Try again shortly.');
+    return data === true;
+  }
   return {
-    requireMember,
+    requireMember, clientAllowed,
     async authenticate(header, signal) {
       const token = bearerToken(header);
       if (!token) throw new ConnectorError(401, 'Connect your EV Sharps account to continue.');
@@ -74,10 +85,11 @@ export function createConnectorAuth({ config, supabase, keySet = createRemoteJWK
           algorithms: ['ES256', 'RS256'], requiredClaims: ['exp', 'iat', 'sub', 'client_id'], maxTokenAge: 300, clockTolerance: 5 }));
         // A single audience prevents reuse as a website token. The hook also removes database privileges.
         if (claims.aud !== config.resource || claims.role !== 'evsharps_mcp' || claims.evsharps_mcp !== true
-          || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(claims.sub)
-          || !config.clients.has(claims.client_id) || claims.exp - claims.iat > 300
+          || typeof claims.sub !== 'string' || !UUID.test(claims.sub)
+          || claims.exp - claims.iat > 300
           || claims.is_anonymous !== false) throw new Error('Wrong token purpose');
       } catch { throw new ConnectorError(401, 'Reconnect your EV Sharps account to continue.'); }
+      if (!await clientAllowed(claims.client_id, signal)) throw new ConnectorError(401, 'Reconnect your EV Sharps account to continue.');
       await requireMember(claims.sub, signal);
       return { userId: claims.sub, clientId: claims.client_id, expiresAt: claims.exp };
     },

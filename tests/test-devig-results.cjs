@@ -14,6 +14,20 @@ const csvRows = csv => {
   return rows.slice(1).map(row => Object.fromEntries(rows[0].map((heading, i) => [heading, row[i]])));
 };
 
+test('Main lines groups only full-game moneylines, spreads and totals for results and performers', () => {
+  const data = report();
+  data.cells = ['ml', 'spread', 'total', '1h_spread', 'tt', 'atgs'].map(prop => cell({ prop }));
+  data.best_cells = [cell({ prop: 'total', book: 'best', profit_units: 100 })];
+  const f = { ...filters, prop: 'mains' };
+  const view = buildView(data, f);
+  assert.equal(view.total.profit_units, 15);
+  assert.deepEqual(view.markets.map(row => row.prop).sort(), ['ml', 'spread', 'total']);
+  assert.equal(buildView(data, { ...f, book: 'best' }).total.profit_units, 100);
+  const dk = buildPerformers(data, f).rows.find(row => row.book === 'dk');
+  assert.equal(dk.cells.find(col => col.reference === f.reference).row.profit_units, 15);
+  assert.equal(csvRows(exportCSV(view, f))[0].market_filter, 'mains');
+});
+
 test('multiple books filter every breakdown, performers and CSV without pooling best available', () => {
   const data = report();
   data.cells.push(cell({ book: 'hr', profit_units: 1000 }));

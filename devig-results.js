@@ -272,7 +272,7 @@
     && cell.kelly_stake_units >= 0;
   function supportsKelly(report) {
     report = normalizeReport(report);
-    return report?.kelly_version === 1 && reportCells(report).every(hasKellyMetrics);
+    return report?.kelly_version === 1 && report.cells.every(hasKellyMetrics) && (report.best_cells || []).every(hasKellyMetrics);
   }
   const stakingLabel = mode => mode === 'quarter-kelly' ? '¼ Kelly' : 'Flat 1u';
   function aggregate(cells, staking = 'flat') {
@@ -301,9 +301,11 @@
     const books = selectedBooks(value);
     return books === null ? '' : books.join(',') || 'none';
   }
+  const mains = new Set(['ml', 'spread', 'total']);
+  const matchesMarket = (prop, market) => !market || (market === 'mains' ? mains.has(prop) : prop === market);
   function matches(cell, filters, books) {
     return (!filters.start || cell.date >= filters.start) && (!filters.end || cell.date <= filters.end)
-      && (books === null ? cell.book !== 'best' : books.includes(cell.book)) && (!filters.prop || cell.prop === filters.prop);
+      && (books === null ? cell.book !== 'best' : books.includes(cell.book)) && matchesMarket(cell.prop, filters.prop);
   }
   function group(cells, keys, staking) {
     const groups = new Map();
@@ -324,7 +326,8 @@
     const staking = filters.staking || 'flat';
     if (staking === 'quarter-kelly' && !supportsKelly(report)) throw new Error('¼ Kelly staking data is unavailable. Refresh after the report is rebuilt.');
     const books = selectedBooks(filters.book);
-    const scope = reportCells(report).filter(cell => matches(cell, filters, books));
+    const cells = books?.includes('best') ? reportCells(report) : report.cells;
+    const scope = cells.filter(cell => matches(cell, filters, books));
     const reference = selectedReference(report, filters.reference);
     const chosen = scope.filter(cell => cell.reference === reference && cell.method === filters.method);
     const rank = rows => ranked(rows, filters.minimum ?? 10, filters.profitableOnly);
@@ -405,12 +408,12 @@
     if (filters.staking === 'quarter-kelly' && !supportsKelly(report)) throw new Error('¼ Kelly staking data is unavailable. Refresh after the report is rebuilt.');
     const method = filters.method || 'probit', bucket = filters.bucket || 'all';
     const columns = [...report.references].sort((a, b) => shareReferencePriority(a) - shareReferencePriority(b) || a.id.localeCompare(b.id));
-    const cells = reportCells(report);
     const requestedBooks = selectedBooks(filters.book);
+    const cells = requestedBooks?.includes('best') ? reportCells(report) : report.cells;
     const bookProps = reportFilterOptions.get(report)?.book_props;
     const books = requestedBooks ?? [...new Set(bookProps
-      ? bookProps.filter(([book, prop]) => book !== 'best' && (!filters.prop || prop === filters.prop)).map(([book]) => book)
-      : cells.filter(cell => cell.book !== 'best' && (!filters.prop || cell.prop === filters.prop)).map(cell => cell.book))].sort(compareShareBooks);
+      ? bookProps.filter(([book, prop]) => book !== 'best' && matchesMarket(prop, filters.prop)).map(([book]) => book)
+      : cells.filter(cell => cell.book !== 'best' && matchesMarket(cell.prop, filters.prop)).map(cell => cell.book))].sort(compareShareBooks);
     const combinations = new Map(), ambiguous = new Set();
     for (const cell of cells.filter(cell => matches(cell, filters, requestedBooks) && cell.method === method)) {
       const cellBucket = shareBucket(cell, report), key = JSON.stringify([cell.book, cell.reference]);
@@ -478,7 +481,9 @@
     ]);
   }
   function historicalRange(preset, data) {
-    const latest = [...availableDates(data)].sort().at(-1) || data.window.end;
+    const events = [...availableDates(data)].sort();
+    const latest = events.at(-1) || data.window.end;
+    if (preset === 'all') return { start: events[0] || data.window.start, end: latest, available: true };
     if (preset === 'published') return { ...data.window, available: true };
     if (preset === 'yesterday') return { start: latest, end: latest, available: true };
     if (preset === 'l7' || preset === 'l30') {
@@ -490,7 +495,7 @@
     const calendar = data.sport === 'mlb';
     const start = year + (calendar ? '-01-01' : '-07-01');
     const end = calendar ? year + '-12-31' : `${Number(year) + 1}-06-30`;
-    const dates = [...availableDates(data)].filter(day => day >= start && day <= end).sort();
+    const dates = events.filter(day => day >= start && day <= end);
     return { start: dates[0] || start, end: dates.at(-1) || end, available: dates.length > 0 };
   }
   const defaultPreset = data => data.price_source === 'historical' ? 'l30' : data.sport === 'nfl' ? 'season' : 'l7';
@@ -542,12 +547,15 @@
       || !Array.isArray(data.references) || !Array.isArray(data.methods)) throw new Error('The published report format is not supported. Refresh after the next report is published.');
     if (expectedSport && data.sport !== expectedSport) throw new Error(`The server returned a different sport. Refresh to load the ${expectedSport.toUpperCase()} report.`);
     if ((data.best_cells || []).some(cell => cell?.book !== 'best')) throw new Error('The published report contains invalid best-available result rows. Please refresh after it is rebuilt.');
-    for (const cell of deduplicate ? reportCells(data) : [...data.cells, ...(data.best_cells || [])]) {
-      if (!validDate(cell.date) || cell.date < data.window.start || cell.date > data.window.end
+    // Each date repeats across thousands of books, strategies and lines.
+    let lastDate = null;
+    for (const rows of [data.cells, data.best_cells || []]) for (const cell of rows) {
+      if (!cell || !cell.date || (cell.date !== lastDate && !validDate(cell.date)) || cell.date < data.window.start || cell.date > data.window.end
         || ['book', 'prop', 'reference', 'method', 'odds_band'].some(key => typeof cell[key] !== 'string')
         || metrics.some(key => typeof cell[key] !== 'number' || !Number.isFinite(cell[key]))
         || (data.kelly_version === 1 && !hasKellyMetrics(cell))
         || ['selected', 'wins', 'losses', 'pushes', 'pending', 'ungraded'].some(key => cell[key] < 0)) throw new Error('The published report contains invalid result rows. Please refresh after it is rebuilt.');
+      lastDate = cell.date;
     }
     if (data.opening_report !== undefined) {
       if (nested || data.price_source === 'opening' || !data.opening_report || typeof data.opening_report !== 'object') throw new Error('The published opening report is invalid. Please refresh after it is rebuilt.');
@@ -556,7 +564,7 @@
     }
     return data;
   }
-  async function resolveReport(data, { expectedSport, fetchPart, signal, priceSource, checkpoint, start, end, metadataOnly = false } = {}) {
+  async function resolveReport(data, { expectedSport, fetchPart, signal, priceSource, checkpoint, start, end, metadataOnly = false, mainsOnly = false, onProgress } = {}) {
     const checkAbort = () => {
       if (signal?.aborted) {
         const error = new Error('The results request was cancelled.');
@@ -629,7 +637,7 @@
     const parts = metadataOnly ? [] : scoped ? data.parts.filter(part => part.source === source && (data.range_index_version !== 1
       || ((!start || part.end >= start) && (!end || part.start <= end)))) : data.parts;
     const decoded = new Array(parts.length);
-    let cursor = 0, failed = false;
+    let cursor = 0, completed = 0, failed = false;
     const worker = async () => {
       while (!failed && cursor < parts.length) {
         const index = cursor++, descriptor = parts[index];
@@ -644,7 +652,13 @@
             || report.cells.length !== descriptor.cells || (report.best_cells || []).length !== descriptor.best_cells) invalid();
           if (data.range_index_version === 1 && [report.cells, report.best_cells || []]
             .some(rows => rows.some(cell => cell.date < descriptor.start || cell.date > descriptor.end))) invalid();
-          decoded[index] = report;
+          // Validate the complete part first. A multi-year mains query can discard
+          // player props here instead of keeping millions of unused rows in memory.
+          if (mainsOnly) {
+            const isMain = cell => mains.has(cell.prop);
+            decoded[index] = { cells: report.cells.filter(isMain), best_cells: report.best_cells?.filter(isMain) };
+          } else decoded[index] = report;
+          onProgress?.(++completed, parts.length);
         } catch (error) {
           failed = true;
           throw error;
@@ -740,8 +754,9 @@
     ast: 'Assists', goals: 'Goals', assists: 'Assists', points: 'Points', ml: 'Moneyline', spread: 'Puck line', total: 'Game total', tt: 'Team total',
     blocks: 'Blocked shots', bs: 'Blocked shots', hits: 'Hits', 'sog+bs': 'Shots + blocks', home_total: 'Home team total', away_total: 'Away team total', pp_pts: 'Power-play points' };
   const propName = prop => {
+    if (prop === 'mains') return 'Main lines';
     if (sport === 'nba' || sport === 'ncaab') return nbaMarketLabel(prop) || String(prop).replaceAll('_', ' ');
-    if (sport === 'mlb') return ({ hr: 'Home run', '2+hr': '2+ home runs', '3+hr': '3+ home runs' })[prop] || String(prop).replaceAll('_', ' ');
+    if (sport === 'mlb') return ({ ml: 'Moneyline', spread: 'Run line', total: 'Game total', hr: 'Home run', '2+hr': '2+ home runs', '3+hr': '3+ home runs' })[prop] || String(prop).replaceAll('_', ' ');
     if (sport === 'nfl' && nflMarketLabel(prop)) return nflMarketLabel(prop);
     if (goalMarketLabel(prop)) return goalMarketLabel(prop);
     if (prop.startsWith('goals_under_')) return `Under ${prop.slice('goals_under_'.length)} goals`;
@@ -755,12 +770,15 @@
   let report = null, view = null, requestVersion = 0, controller = null, pending = null;
   let publishedReport = null, priceSource = checkpoint ? 'historical' : 'archive', priceSourcePreference = 'archive';
   const savedFilters = new Map();
+  let archivePreset = 'published';
   const capturedAvailability = new Map();
   const filterGroup = () => checkpoint ? 'historical' : 'standard';
   let explicitOpening = false;
   let publishedManifest = null, loadedScope = null, activeScopeKey = null;
-  const scopeKey = f => JSON.stringify([f.priceSource, f.checkpoint, f.start, f.end]);
+  const mainsScope = f => f.checkpoint === 't30' && (f.prop === 'mains' || mains.has(f.prop));
+  const scopeKey = f => JSON.stringify([f.priceSource, f.checkpoint, f.start, f.end, mainsScope(f)]);
   const scopeCovers = f => loadedScope && loadedScope.priceSource === f.priceSource
+    && (!loadedScope.mainsOnly || mainsScope(f))
     && loadedScope.checkpoint === f.checkpoint && f.start >= loadedScope.start && f.end <= loadedScope.end;
   const sourceOptions = () => publishedManifest?.filter_options?.[priceSource];
   try { if (localStorage.getItem('devig_results_price_source') === 'opening') priceSourcePreference = 'opening'; } catch (_) {}
@@ -987,7 +1005,7 @@
     const strategy = defaultStrategy(report, sourceOptions()?.strategies);
     $('date-start').value = report.window.start;
     $('date-end').value = report.window.end;
-    $('date-preset').value = 'published';
+    $('date-preset').value = checkpoint ? 'all' : 'published';
     const initialPreset = defaultPreset(report);
     const initialRange = presetRange(initialPreset, report);
     if (initialRange.available) {
@@ -1015,7 +1033,7 @@
     if (f.preset.startsWith('season-') && !presetRange(f.preset, report)?.available) return 'This checkpoint has no results for the selected season. Choose another season or checkpoint.';
     if ($('date-preset').value === 'season' && !presetRange('season', report).available) return 'No published results are available for the current season yet.';
     if (!validDate(f.start) || !validDate(f.end) || f.start > f.end) return 'Choose a valid date range with From on or before Through.';
-    if (f.start < report.window.start || f.end > report.window.end) return `The requested dates (${f.start} through ${f.end}) are not fully available. The published ${sport.toUpperCase()} report covers ${report.window.start} through ${report.window.end}. Choose Published window or dates inside that window.`;
+    if (f.start < report.window.start || f.end > report.window.end) return `The requested dates (${f.start} through ${f.end}) are not fully available. The published ${sport.toUpperCase()} report covers ${report.window.start} through ${report.window.end}. Choose ${checkpoint || priceSource === 'opening' ? 'All-time' : 'Published window'} or dates inside that window.`;
     if (!$('min-settled').checkValidity()) return 'Minimum settled must be a whole number from 1 to 1,000,000.';
     return '';
   }
@@ -1068,7 +1086,7 @@
     const opening = priceSource === 'opening', offers = checkpoint ? 'historical snapshots' : opening ? 'saved opening snapshots' : 'archived event offers';
     $('coverage-summary').textContent = covered ? `${covered} of ${days.length} calendar dates have ${offers}.` : `No ${offers} are available for these calendar dates.`;
     $('coverage-days').innerHTML = days.map(date => `<span class="dv-coverage-day ${available.has(date) ? '' : 'is-missing'}" title="${esc(date)}: ${available.has(date) ? 'Event data available' : 'Event data missing'}"><i aria-hidden="true"></i><span>${esc(dayLabel(date))}</span><span class="sr-only">${available.has(date) ? 'Event data available' : 'Event data missing'}</span></span>`).join('');
-    $('coverage-caution').textContent = missing.length ? `Dates without ${opening ? 'saved opening snapshots' : 'archived offers'} (including off days): ${missing.map(dayLabel).join(', ')}. Missing data is not a zero-profit result.` : 'Event-date coverage does not guarantee every market or book was captured.';
+    if (!checkpoint) $('coverage-caution').textContent = missing.length ? `Dates without ${opening ? 'saved opening snapshots' : 'archived offers'} (including off days): ${missing.map(dayLabel).join(', ')}. Missing data is not a zero-profit result.` : 'Event-date coverage does not guarantee every market or book was captured.';
     if (opening) $('coverage-caution').textContent += ' Results only include captured opening prices; earlier history and missing books are not filled from later odds.';
     if (checkpoint) {
       $('coverage-caution').textContent = 'Dates without snapshots include off days. The set of available games, markets and books varies by checkpoint.';
@@ -1082,8 +1100,9 @@
   function render() {
     if (!report) return;
     const requested = filters(), requestedError = filterError(requested);
+    if (priceSource === 'archive') archivePreset = requested.preset;
     if (!requestedError && publishedManifest && !scopeCovers(requested)) {
-      if (loadedScope?.priceSource !== requested.priceSource) clearResults();
+      if (loadedScope?.priceSource !== requested.priceSource || (loadedScope?.mainsOnly && !mainsScope(requested))) clearResults();
       else closePerformers();
       $('export').disabled = $('best-performers').disabled = true;
       notice('request-status', 'Loading results for the selected dates and prices…');
@@ -1196,7 +1215,8 @@
       options('checkpoint-filter', choices, null, checkpoint || 'captured');
     } else if (checkpoint) {
       const valid = checkpoints[sport].includes(checkpoint);
-      options('checkpoint-filter', checkpoints[sport].filter(key => !sampledOpen(key)).map(key => [key, checkpointLabel(key)]), valid ? null : 'Choose time', valid ? checkpoint : '');
+      options('checkpoint-filter', checkpoints[sport].filter(key => !sampledOpen(key)).map(key =>
+        [key, key === 't30' ? '30m before · main lines' : checkpointLabel(key)]), valid ? null : 'Choose time', valid ? checkpoint : '');
       if (!valid) $('checkpoint-filter').options[0].disabled = true;
     }
   }
@@ -1212,20 +1232,28 @@
       ? 'Opening odds · First saved checkpoint after four sportsbooks quote a selection, not necessarily its first posted line. Only captured opening prices are included.'
       : !publishedReport.opening_report ? 'Archived odds · Captured opens are unavailable for this report. Choose Opening odds for sampled history.'
         : 'Archived odds · Latest saved daily prices for each selection. Select Opening odds to replay the captured opening prices.';
+    if (checkpoint === 't30' && report.window.start < '2021-01-01') {
+      $('price-source-note').textContent += ' All-time includes main lines back to 2020. Coverage varies by market and book.';
+    } else if (checkpoint && checkpoint !== 't30' && !sampledOpen(checkpoint)) {
+      $('price-source-note').textContent += ' For main lines back to 2020, choose 30m before and All-time.';
+    }
     $('report-content').hidden = false;
     $('report-content').setAttribute('aria-busy', 'false');
     $('report-window').textContent = `${dayLabel(report.window.start)}–${dayLabel(report.window.end)} · ${report.window.days || dateRange(report.window.start, report.window.end).length} days · ET`;
     $('generated').textContent = `Published ${timestamp(report.generated_at)}`;
     for (const id of ['date-start', 'date-end']) { $(id).min = report.window.start; $(id).max = report.window.end; }
     const presets = checkpoint
-      ? [['yesterday', 'Latest event day'], ['l7', 'Latest 7 days'], ['l30', 'Latest 30 days'], ...historicalSeasons(report)]
-      : [['yesterday', 'Yesterday'], ['l7', 'L7'], ['season', 'SZN']];
-    options('date-preset', [...presets, ['published', 'Published window'], ['custom', 'Custom dates']],
+      ? [['yesterday', 'Latest event day'], ['l7', 'Latest 7 days'], ['l30', 'Latest 30 days'], ['all', 'All-time'], ...historicalSeasons(report)]
+      : [['yesterday', 'Yesterday'], ['l7', 'L7'], ['season', 'SZN'], ...(priceSource === 'opening'
+        ? [['published', 'All-time · captured']]
+        : [['all', 'All-time · 30m before'], ['published', 'Published window']])];
+    options('date-preset', [...presets, ['custom', 'Custom dates']],
       null, previous?.preset, 'Selected season');
     const choices = sourceOptions(), cells = choices ? [] : reportCells(report);
     const books = [...new Set(choices?.books || cells.map(cell => cell.book))].sort((a, b) => a === 'best' ? -1 : b === 'best' ? 1 : a.localeCompare(b));
     populateBookFilter(books, previous?.book ?? new URLSearchParams(location.search).get('book') ?? '');
     const props = [...new Set([...(sport === 'nfl' && !checkpoint ? ['attd'] : []), ...(choices?.props || cells.map(cell => cell.prop))])].sort((a, b) => compareProps(a, b, sport));
+    if (props.some(prop => mains.has(prop)) && !props.includes('mains')) props.unshift('mains');
     options('market-filter', props.map(prop => [prop, propName(prop)]), 'All markets', previous?.prop, previous?.prop ? propName(previous.prop) : null);
     const previousReference = selectedReference(report, previous?.reference);
     options('reference-filter', report.references.map(item => [item.id, referenceName(item.id)]), null, previousReference, previousReference ? referenceName(previousReference) : null);
@@ -1325,17 +1353,22 @@
         reportForSource(shell, selectedSource, requestedCheckpoint);
         const preset = presetRange(previous?.preset || defaultPreset(shell), shell);
         const range = previous ? preset || previous : preset.available ? preset : shell.window;
-        const selection = { priceSource: selectedSource, checkpoint: requestedCheckpoint, start: range.start, end: range.end };
+        const selection = { priceSource: selectedSource, checkpoint: requestedCheckpoint, prop: previous?.prop, start: range.start, end: range.end };
         // Keep invalid/custom dates visible for the normal filter error; never
         // silently clip them or substitute a different season's results.
         const validRange = validDate(selection.start) && validDate(selection.end) && selection.start <= selection.end
           && selection.start >= shell.window.start && selection.end <= shell.window.end;
-        const scope = raw.version === 3 ? { priceSource: selectedSource, checkpoint: requestedCheckpoint,
+        const scope = raw.version === 3 ? { priceSource: selectedSource, checkpoint: requestedCheckpoint, mainsOnly: mainsScope(selection),
           ...(validRange ? { start: selection.start, end: selection.end } : { metadataOnly: true }) } : {};
         activeScopeKey = scopeKey(selection);
         const data = await resolveReport(raw, {
           ...scope,
           expectedSport: requestedSport, signal: activeController.signal,
+          onProgress: (done, total) => {
+            if (version === requestVersion && total > 8 && requestedCheckpoint) {
+              notice('request-status', `Loading historical results · ${done} of ${total} parts`);
+            }
+          },
           fetchPart: async part => {
             const response = await fetch(endpoint(part.dataset), {
               cache: 'force-cache', signal: activeController.signal,
@@ -1350,7 +1383,7 @@
         });
         if (version !== requestVersion) return;
         publishedManifest = raw.version === 3 ? raw : null;
-        loadedScope = raw.version === 3 && validRange ? { priceSource: selectedSource, checkpoint: requestedCheckpoint,
+        loadedScope = raw.version === 3 && validRange ? { priceSource: selectedSource, checkpoint: requestedCheckpoint, mainsOnly: scope.mainsOnly,
           ...(raw.range_index_version === 1 ? { start: selection.start, end: selection.end } : shell.window) } : null;
         acceptReport(data, selectedSource);
         if (version === requestVersion) notice('request-status', '');
@@ -1388,8 +1421,15 @@
   }
   function setDataset(next, nextCheckpoint, opening = false) {
     if (!supportedSports.includes(next)) return;
-    if (next !== sport) savedFilters.clear();
-    else if (report) savedFilters.set(filterGroup(), filters());
+    if (next !== sport) {
+      savedFilters.clear();
+      // Keep a multi-season comparison at the same cutoff across leagues.
+      if (report && checkpoint === 't30' && $('date-preset').value === 'all' && checkpoints[next].includes('t30')) {
+        const previous = filters();
+        nextCheckpoint = 't30';
+        savedFilters.set('historical', { ...previous, prop: mainsScope(previous) ? previous.prop : '' });
+      }
+    } else if (report) savedFilters.set(filterGroup(), filters());
     requestVersion++;
     controller?.abort();
     controller = null;
@@ -1500,7 +1540,16 @@
     try { localStorage.setItem('devig_results_staking', mode); } catch (_) {}
     render();
   });
-  $('date-preset').addEventListener('change', applyDatePreset);
+  $('date-preset').addEventListener('change', () => {
+    if (priceSource === 'archive' && $('date-preset').value === 'all') {
+      // Daily archives are season-limited. Use one consistent pregame snapshot
+      // for the entire history and restore the archive window on return.
+      savedFilters.set('historical', { ...filters(), priceSource: 'historical', checkpoint: 't30' });
+      $('date-preset').value = archivePreset;
+      return setDataset(sport, 't30');
+    }
+    applyDatePreset();
+  });
   for (const id of ['date-start', 'date-end']) $(id).addEventListener('change', () => { $('date-preset').value = 'custom'; render(); });
   for (const id of ['book-filter', 'market-filter', 'reference-filter', 'method-filter', 'strategy-method-filter', 'min-settled', 'profitable-only']) $(id).addEventListener('change', render);
   for (const id of ['odds-rows', 'book-rows']) $(id).addEventListener('click', event => {

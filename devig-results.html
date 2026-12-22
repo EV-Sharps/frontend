@@ -6,7 +6,7 @@
   <title>Devig results | +EV Sharps</title>
   <meta name="description" content="Explore NBA, NFL, NHL, MLB and NCAAB devig results by price checkpoint, date, market, reference and betting book.">
   <link rel="stylesheet" href="style.css?v=20261211-scrollbar-2">
-  <link rel="stylesheet" href="devig-results.css?v=20261222-history">
+  <link rel="stylesheet" href="devig-results.css?v=20261222-all-time">
   <link rel="icon" type="image/x-icon" sizes="16x16 32x32 48x48 64x64 128x128 256x256" href="/favicon.ico?v=20261208-4">
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=20261208-4">
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261208-4">
@@ -35,7 +35,7 @@
     <div id="report-content" aria-busy="true" hidden>
       <section class="dv-controls" aria-label="Result filters">
         <div class="dv-filter-row">
-          <label>Window <select id="date-preset"><option value="yesterday">Yesterday</option><option value="l7">L7</option><option value="season">SZN</option><option value="published" selected>Published window</option><option value="custom">Custom dates</option></select></label>
+          <label>Window <select id="date-preset"><option value="yesterday">Yesterday</option><option value="l7">L7</option><option value="season">SZN</option><option value="all">All-time · 30m before</option><option value="published" selected>Published window</option><option value="custom">Custom dates</option></select></label>
           <label>From <input id="date-start" type="date" required></label><label>Through <input id="date-end" type="date" required></label>
           <div class="dv-book-filter">
             <span id="book-filter-label">Betting books</span>
@@ -107,6 +107,6 @@
   <script src="shared.js?v=20261012-devig-nfl"></script>
   <script src="auth.js"></script>
   <script src="devig-results-share.js?v=20261012-dense-matrix"></script>
-  <script src="devig-results.js?v=20261222-opening"></script>
+  <script src="devig-results.js?v=20261222-all-time"></script>
 </body>
 </html>

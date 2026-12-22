@@ -23,6 +23,8 @@ def fixture(sport='nhl', indexed=True, checkpoint=None):
     sources, parts, payloads, choices = {}, [], {}, {}
     for source in (['historical'] if checkpoint else ['archive', 'opening']):
         prop = {'nhl': 'atgs', 'nfl': 'attd', 'nba': 'pts', 'mlb': 'hr', 'ncaab': 'spread'}[sport]
+        if sport == 'nfl' and checkpoint in (None, 't30'):
+            prop = 'spread'
         rows = [cell(date='2026-12-01', book='dk', prop=prop, profit_units=11 if source == 'archive' else 100),
                 cell(date='2026-12-09', book='fd', prop=prop, profit_units=3 if source == 'archive' else 7)]
         metadata = dict(version=1, sport=sport, price_source=source, kelly_version=1, share_odds_version=1,
@@ -30,9 +32,10 @@ def fixture(sport='nhl', indexed=True, checkpoint=None):
                         references=[dict(id='pn;1', name='Pinnacle', books=['pn'])],
                         methods=[dict(id='worst', name='Worst-case')], cells=[], best_cells=[])
         if checkpoint:
-            metadata.update(checkpoint=checkpoint, window=dict(start='2024-12-01', end='2026-11-09'),
-                            coverage=dict(event_dates=['2024-12-01', '2025-12-09']))
-            rows[0].update(date='2024-12-01', profit_units=15)
+            first = '2020-09-10' if checkpoint == 't30' else '2024-12-01'
+            metadata.update(checkpoint=checkpoint, window=dict(start=first, end='2026-11-09'),
+                            coverage=dict(event_dates=[first, '2025-12-09']))
+            rows[0].update(date=first, profit_units=15)
             rows[1].update(date='2025-12-09', profit_units=8 if checkpoint == 't5' else 9)
         sources[source] = metadata
         choices[source] = dict(books=['dk', 'fd'], props=[prop], strategies=[['pn;1', 'worst']],
@@ -295,6 +298,52 @@ def historical(browser, origin, width):
     assert len(reads) == before
     page.select_option('#checkpoint-filter', 't60')
     expect(page.locator('#summary-profit')).to_have_text('+9.00u')
+    page.goto(origin + '/devig-results.html?preview=1&sport=nfl&book=dk,fd')
+    expect(page.locator('#date-preset')).to_have_value('season')
+    page.select_option('#market-filter', 'spread')
+    page.select_option('#date-preset', 'all')
+    expect(page.locator('#summary-profit')).to_have_text('+24.00u')
+    expect(page.locator('#price-source')).to_have_value('historical')
+    expect(page.locator('#checkpoint-filter')).to_have_value('t30')
+    expect(page.locator('#date-preset')).to_have_value('all')
+    expect(page.locator('#date-start')).to_have_value('2020-09-10')
+    expect(page.locator('#date-end')).to_have_value('2025-12-09')
+    expect(page.locator('#market-filter')).to_have_value('spread')
+    expect(page.locator('#book-filter')).to_have_value('dk,fd')
+    before = len(reads)
+    page.select_option('#market-filter', 'mains')
+    expect(page.locator('#summary-profit')).to_have_text('+24.00u')
+    assert len(reads) == before
+    page.select_option('#market-filter', '')
+    expect(page.locator('#refresh')).to_be_enabled()
+    expect(page.locator('#summary-profit')).to_have_text('+24.00u')
+    assert len(reads) > before
+    page.click('#refresh')
+    expect(page.locator('#refresh')).to_be_enabled()
+    expect(page.locator('#summary-profit')).to_have_text('+24.00u')
+    page.select_option('#price-source', 'archive')
+    expect(page.locator('#date-preset')).to_have_value('season')
+    expect(page.locator('#summary-profit')).to_have_text('+14.00u')
+    page.select_option('#price-source', 'historical')
+    expect(page.locator('#date-start')).to_have_value('2024-12-01')
+    expect(page.locator('#date-preset')).to_have_value('all')
+    expect(page.locator('#checkpoint-filter')).to_have_value('t5')
+    page.select_option('#market-filter', '')
+    expect(page.locator('#summary-profit')).to_have_text('+23.00u')
+    page.select_option('#date-preset', 'l30')
+    expect(page.locator('#summary-profit')).to_have_text('+8.00u')
+    page.select_option('#date-preset', 'all')
+    expect(page.locator('#summary-profit')).to_have_text('+23.00u')
+    expect(page.locator('#checkpoint-filter')).to_have_value('t5')
+    page.select_option('#checkpoint-filter', 't30')
+    expect(page.locator('#date-start')).to_have_value('2020-09-10')
+    page.select_option('#market-filter', 'mains')
+    page.select_option('#sport-filter', 'ncaab')
+    expect(page.locator('#summary-profit')).to_have_text('+24.00u')
+    expect(page.locator('#checkpoint-filter')).to_have_value('t30')
+    expect(page.locator('#date-preset')).to_have_value('all')
+    expect(page.locator('#market-filter')).to_have_value('mains')
+    assert reads[-1][:2] == ('ncaab', 't30')
     assert not errors, errors
     page.close()
     print(f'Historical checkpoint routing, date ranges, recovery and exports passed at {width}px.', flush=True)

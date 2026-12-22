@@ -176,7 +176,7 @@ main.dv-main { display: block; overflow: visible; max-width: 1880px; margin: aut
 .dv-day.is-missing .dv-bar-track { background: repeating-linear-gradient(135deg, #1c3145, #1c3145 4px, #122438 4px, #122438 8px); }
 .dv-day.is-missing > span:last-child { color: var(--dv-muted); font-size: 9px; }
 .dv-coverage-heading { display: flex; align-items: center; gap: 10px; }
-.dv-coverage-days { display: flex; gap: 5px; flex-wrap: wrap; margin: 10px 0; }
+.dv-coverage-days { display: flex; gap: 5px; flex-wrap: wrap; margin: 10px 0; max-height: 18rem; overflow-y: auto; }
 .dv-coverage-day { display: flex; flex-direction: column; gap: 4px; align-items: center; flex: 1 0 30px; min-width: 0; font-size: 9px; color: #a7bdd1; }
 .dv-coverage-day i { display: block; height: 6px; width: 100%; background: #5ca88b; border-radius: 2px; }
 .dv-coverage-day.is-missing i { background: #203247; border: 1px dashed #6f879c; }

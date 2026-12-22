@@ -129,6 +129,8 @@ body.faq-page {
 .faq-market-metrics > div { display: grid; align-content: start; gap: 3px; font-size: 11px; line-height: 1.6; }
 .faq-market-metrics strong { font-size: 21px; color: #e5f1fb; }
 .faq-market-metrics > div:last-child strong { color: #94e3c5; }
+#faq-fill-ev[data-sign="negative"] { color: #ffab9c; }
+#faq-fill-ev[data-sign="neutral"] { color: #e5f1fb; }
 .faq-page .faq-market-demo-note { margin-top: 12px; font-size: 12px; }
 @media (max-width: 420px) {
 	.faq-market-example { padding: 12px; }

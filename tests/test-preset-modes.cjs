@@ -443,3 +443,115 @@ test('failed opening requests require an explicit retry and never reuse closing 
   assert.equal(calls, 2);
   assert.equal(env.call('getPresetRecordSource').status, 'ready');
 });
+
+function historicalPayload(feed = 'nfl') {
+  return { ...openingPayload(feed), price_source: 'historical', checkpoint: feed === 'ncaab' ? 'last' : 't5' };
+}
+
+test('historical presets validate the feed, source, checkpoint and usable window', () => {
+  const env = runtime();
+  for (const feed of ['nhl', 'nba', 'nfl', 'mlb', 'ncaab']) {
+    const payload = historicalPayload(feed);
+    const validated = env.call('validatePresetPayload', payload, feed, 'historical');
+    assert.equal(validated.checkpoint, feed === 'ncaab' ? 'last' : 't5');
+    for (const change of [{ feed: 'nfl_main' }, { price_source: 'opening' }, { checkpoint: null },
+      { checkpoint: feed === 'ncaab' ? 't5' : 'last' }, { window: null }, { records: {} }]) {
+      assert.throws(() => env.call('validatePresetPayload', { ...payload, ...change }, feed, 'historical'),
+        /Invalid historical preset/);
+    }
+    assert.throws(() => env.call('validateOpeningPreset', payload, feed), /Invalid opening preset/);
+  }
+});
+
+test('sampled opening presets isolate checkpoints, pages, and captured data', async () => {
+  const env = runtime(), calls = [];
+  env.context.fetch = async url => {
+    calls.push(url);
+    const checkpoint = url.includes('strategyopen') ? 'strategyopen' : 'marketopen';
+    return { ok: true, json: async () => ({ ...historicalPayload(), checkpoint }) };
+  };
+  for (const source of ['strategyopen', 'marketopen', 'strategyopen']) {
+    env.call('setPresetMode', 'prices', source);
+    await env.call('ensurePresetSource');
+    assert.equal(env.call('getPresetRecordSource').checkpoint, source);
+    assert.match(env.call('presetModeDescription'), /Sampled .* open/);
+    assert.throws(() => env.call('validatePresetPayload', historicalPayload(), 'nfl', source));
+    assert.throws(() => env.call('validatePresetPayload', openingPayload(), 'nfl', source));
+  }
+  env.set('PAGE', 'tds2');
+  await env.call('ensurePresetSource', 'strategyopen');
+  assert.equal(env.call('getPresetRecordSource').status, 'unavailable');
+  assert.deepEqual(calls, ['presets/nfl_strategyopen.json', 'presets/nfl_marketopen.json']);
+});
+
+test('unavailable pages cannot issue a historical request', async () => {
+  const env = runtime(), requests = [];
+  env.context.fetch = async url => { requests.push(url); return { ok: false }; };
+  for (const [page, sport] of [['main', 'nhl'], ['main', 'ncaab'], ['wnba', 'wnba'],
+    ['fgs', 'nhl'], ['fb', 'nba'], ['strikeouts', 'mlb'], ['mlb', 'mlb']]) {
+    env.set('PAGE', page); env.set('SPORT', sport);
+    env.call('setPresetMode', 'prices', 'historical');
+    assert.equal(env.run('DEV_PRICE_SOURCE'), 'closing');
+    await env.call('ensurePresetSource', 'historical');
+  }
+  assert.deepEqual(requests, []);
+});
+
+test('late opening responses and historical failures are isolated from each other and live records', async () => {
+  const env = runtime(), calls = [], live = records();
+  env.set('RECORD', live);
+  let release, failed = true;
+  env.context.fetch = url => {
+    calls.push(url);
+    if (url.endsWith('_opening.json')) return new Promise(resolve => {
+      release = () => resolve({ ok: true, json: async () => openingPayload() });
+    });
+    return Promise.resolve({ ok: !failed, json: async () => historicalPayload() });
+  };
+  env.call('setPresetMode', 'prices', 'opening');
+  const opening = env.call('ensureOpeningPresets');
+  env.call('setPresetMode', 'prices', 'historical');
+  await env.call('ensurePresetSource');
+  release(); await opening;
+  assert.equal(env.run('DEV_PRICE_SOURCE'), 'historical');
+  assert.equal(env.call('getPresetRecordSource').status, 'error');
+  assert.equal(env.call('getTopDevigs', 'fd').length, 0);
+  assert.match(env.call('presetModeDescription'), /Historical presets could not load/);
+  failed = false;
+  await env.call('ensurePresetSource', 'historical', { retry: true });
+  assert.equal(env.call('getPresetRecordSource').status, 'ready');
+  assert.match(env.call('presetModeDescription'), /rolling windows end 2026-10-13/);
+  env.set('DEV_WINDOW', 'L7');
+  assert.equal(env.call('getTopDevigs', 'fd')[0].prop, 'attd');
+  assert.equal(env.call('getTopDevigs', 'fd')[0].priceSource, 'historical');
+  env.call('setPresetMode', 'prices', 'opening');
+  assert.equal(env.call('getPresetRecordSource').price_source, 'opening');
+  env.call('setPresetMode', 'prices', 'closing');
+  assert.equal(env.call('getPresetRecordSource').records, live);
+  assert.deepEqual(calls, ['presets/nfl_opening.json', 'presets/nfl_historical.json', 'presets/nfl_historical.json']);
+});
+
+test('historical thresholds, focused props and NCAAB main markets stay on their own pages', async () => {
+  for (const [page, sport, props, expected] of [
+    ['atgs', 'nhl', ['atgs', '2+goals', 'sog'], ['atgs']],
+    ['atgs2', 'nhl', ['atgs', '2+goals', 'sog'], ['2+goals']],
+    ['nhl', 'nhl', ['no_goal', 'atgs', '2+goals', 'sog', 'goals_under_1.5'], ['sog']],
+    ['tds2', 'nfl', ['attd', '2+td', '3+td'], ['2+td']],
+    ['dingers', 'mlb', ['hr', '2+hr', '3+hr'], ['hr']],
+    ['dingers2', 'mlb', ['hr', '2+hr', '3+hr'], ['2+hr']],
+    ['threes', 'nba', ['pts', '3ptm'], ['3ptm']],
+    ['pts', 'nba', ['pts', '3ptm', 'reb', 'ast'], ['pts', 'reb', 'ast']],
+    ['ncaab', 'ncaab', ['pts', 'ml', 'spread', 'total'], ['ml', 'spread', 'total']],
+  ]) {
+    const env = runtime(), payload = historicalPayload(sport);
+    env.set('PAGE', page); env.set('SPORT', sport);
+    payload.kelly_available = false;
+    payload.records.data.probit.fd = Object.fromEntries(props.map(prop => [prop + '-vs-pn', [-1, 0, 1]]));
+    env.context.fetch = async () => ({ ok: true, json: async () => payload });
+    env.call('setPresetMode', 'prices', 'historical');
+    await env.call('ensurePresetSource');
+    assert.deepEqual(plain(env.call('getTopDevigs', 'fd')).map(row => row.prop), expected);
+    env.call('setPresetMode', 'staking', 'quarter-kelly');
+    assert.ok(env.call('getTopDevigs', 'fd').every(row => !row.hasRecord));
+  }
+});

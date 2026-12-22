@@ -43,7 +43,7 @@ test('NBA routing and report validation remain strict about the requested sport'
   assert.equal(sportFromSearch('?sport=nba&preview=1'), 'nba');
   assert.equal(sportFromSearch('?sport=nfl'), 'nfl');
   assert.equal(sportFromSearch('?sport=nhl'), 'nhl');
-  for (const query of ['', '?sport=mlb', '?sport=NBA', '?sport=nba%26invalid=1']) assert.equal(sportFromSearch(query), 'nhl');
+  for (const query of ['', '?sport=ncaaf', '?sport=NBA', '?sport=nba%26invalid=1']) assert.equal(sportFromSearch(query), 'nhl');
   validateReport(fixture(), 'nba');
   assert.throws(() => validateReport(fixture(), 'nhl'), /different sport/);
   assert.throws(() => validateReport({ ...fixture(), sport: 'mlb' }), /format is not supported/);

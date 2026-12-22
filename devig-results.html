@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Devig results | +EV Sharps</title>
-  <meta name="description" content="Explore NBA, NFL and NHL devig results by market, date, odds, method, reference and betting book.">
+  <meta name="description" content="Explore NBA, NFL, NHL, MLB and NCAAB devig results by price checkpoint, date, market, reference and betting book.">
   <link rel="stylesheet" href="style.css?v=20261211-scrollbar-2">
-  <link rel="stylesheet" href="devig-results.css?v=20261210-books">
+  <link rel="stylesheet" href="devig-results.css?v=20261222-history">
   <link rel="icon" type="image/x-icon" sizes="16x16 32x32 48x48 64x64 128x128 256x256" href="/favicon.ico?v=20261208-4">
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=20261208-4">
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261208-4">
@@ -21,7 +21,14 @@
   </header>
   <main class="dv-main">
     <div class="dv-intro">
-      <div class="dv-intro-title"><p class="dv-eyebrow">RESULTS LAB <span id="sport-label">NHL</span></p><div class="dv-title-row"><h1 id="page-title">NHL devig results</h1><label class="dv-sport-control"><span class="sr-only">Sport</span><select id="sport-filter"><option value="nhl">NHL</option><option value="nfl">NFL</option><option value="nba">NBA</option></select></label></div><p class="dv-lede">Compare references, methods and books across archived results. Free to explore, no sign-in required.</p></div>
+      <div class="dv-intro-title"><p class="dv-eyebrow">RESULTS LAB <span id="sport-label">NHL</span></p>
+        <div class="dv-title-row"><h1 id="page-title">NHL devig results</h1>
+          <div class="dv-source-controls">
+            <label><span class="sr-only">Sport</span><select id="sport-filter"><option value="nhl">NHL</option><option value="nfl">NFL</option><option value="nba">NBA</option><option value="mlb">MLB</option><option value="ncaab">NCAAB</option></select></label>
+            <label><span class="sr-only">Prices</span><select id="price-source" aria-describedby="price-source-note"><option value="archive">Archived odds</option><option value="opening" disabled>Opening odds</option><option value="historical">Historical odds</option></select></label>
+            <label id="checkpoint-control" hidden><span class="sr-only">Opening definition or historical time</span><select id="checkpoint-filter" aria-describedby="price-source-note"></select></label>
+          </div>
+        </div><p class="dv-lede">Compare references, methods and books across archived results. Free to explore, no sign-in required.</p></div>
       <div class="dv-report-meta"><span id="report-window">Last 7 complete days · ET</span><small id="generated">Loading published results…</small><button id="refresh" type="button">Refresh results <span aria-hidden="true">↻</span></button></div>
     </div>
     <div id="request-status" class="dv-notice" role="status" hidden></div>
@@ -41,7 +48,6 @@
             </div>
           </div>
           <label>Market <select id="market-filter"><option value="">All markets</option></select></label>
-          <label>Prices <select id="price-source" aria-describedby="price-source-note"><option value="archive">Archived odds</option><option value="opening" disabled>Opening odds</option></select></label>
           <div class="dv-staking"><span id="staking-label">Staking</span><div class="dv-staking-options" role="group" aria-labelledby="staking-label" aria-describedby="staking-note"><button id="staking-flat" type="button" aria-pressed="true">Flat 1u</button><button id="staking-kelly" type="button" aria-pressed="false" disabled>¼ Kelly</button></div></div>
           <button id="reset-filters" type="button">Reset</button>
         </div>
@@ -101,6 +107,6 @@
   <script src="shared.js?v=20261012-devig-nfl"></script>
   <script src="auth.js"></script>
   <script src="devig-results-share.js?v=20261012-dense-matrix"></script>
-  <script src="devig-results.js?v=20261210-lazy-results"></script>
+  <script src="devig-results.js?v=20261222-opening"></script>
 </body>
 </html>

@@ -4,7 +4,8 @@ const { createHash } = require('node:crypto');
 const { gzipSync } = require('node:zlib');
 const fs = require('node:fs');
 const path = require('node:path');
-const { resolveReport, validateReport, buildView, buildPerformers, exportCSV, reportForSource } = require('../devig-results.js');
+const { resolveReport, validateReport, buildView, buildPerformers, exportCSV, reportForSource,
+  checkpointFromSearch, reportPath, presetRange, historicalSeasons } = require('../devig-results.js');
 
 const dimensions = ['date', 'book', 'prop', 'reference', 'method', 'odds_band', 'share_odds_bucket'];
 const metrics = ['selected', 'wins', 'losses', 'pushes', 'pending', 'ungraded', 'profit_units', 'ev_sum', 'kelly_stake_units', 'kelly_profit_units'];
@@ -46,9 +47,10 @@ function packed(source) {
   });
   return data;
 }
-function fixture({ opening = true, standalone = false, many = false, indexed = false } = {}) {
-  const report = sourceReport(standalone ? 'opening' : 'archive');
-  if (opening && !standalone) report.opening_report = sourceReport('opening');
+function fixture({ opening = true, standalone = false, many = false, indexed = false, checkpoint } = {}) {
+  const report = sourceReport(checkpoint ? 'historical' : standalone ? 'opening' : 'archive');
+  if (checkpoint) report.checkpoint = checkpoint;
+  else if (opening && !standalone) report.opening_report = sourceReport('opening');
   if (many) report.cells = Array.from({ length: 9 }, (_, i) => cell({ ev_sum: i + 0.12345678 }));
   const shell = source => ({ ...structuredClone(source), cells: [], best_cells: [] });
   const manifest = { version: 3, report_encoding: 'chunked-indexed-v1', sport: 'nba', report: shell(report), parts: [] };
@@ -82,6 +84,71 @@ function fixture({ opening = true, standalone = false, many = false, indexed = f
   return { report, manifest, payloads, fetchPart: async descriptor => payloads.get(descriptor.dataset) };
 }
 const filters = { start: '2026-11-01', end: '2026-11-03', book: '', prop: '', reference: 'pn;1', method: 'probit', minimum: 1, profitableOnly: false };
+
+test('historical manifests load just the requested checkpoint and dates, including multi-book CSV and performers', async () => {
+  const f = fixture({ indexed: true, checkpoint: 't30' });
+  const opts = { ...filters, priceSource: 'historical', checkpoint: 't30', end: '2026-11-02', book: 'fd,dk' };
+  const reads = [];
+  const loaded = await resolveReport(f.manifest, { ...opts, fetchPart: part => {
+    reads.push(part);
+    return f.fetchPart(part);
+  } });
+  assert.equal(reads.length, 3);
+  assert.ok(reads.every(part => part.source === 'historical' && part.end === opts.end));
+  const view = buildView(loaded, opts);
+  assert.equal(view.total.profit_units, 3.5);
+  assert.equal(buildPerformers(loaded, opts).rows.length, 2);
+  const [header, ...rows] = exportCSV(view, opts).trim().split('\r\n');
+  assert.ok(header.endsWith('"checkpoint"'));
+  assert.ok(rows.every(row => row.includes('"historical"') && row.endsWith('"t30"')));
+  assert.throws(() => buildView(loaded, { ...opts, checkpoint: 'early' }), /checkpoint/);
+  assert.throws(() => buildPerformers(loaded, { ...filters, priceSource: 'archive' }), /checkpoint/);
+});
+
+test('reject source, sport, and checkpoint mismatches before reading or combining parts', async () => {
+  const opts = { priceSource: 'historical', checkpoint: 't5', expectedSport: 'nba',
+    fetchPart: () => assert.fail('No reads on invalid metadata') };
+  for (const checkpoint of [undefined, 't30', 'h10']) {
+    const f = fixture({ indexed: true, checkpoint });
+    await assert.rejects(resolveReport(f.manifest, opts), /report|checkpoint/i);
+  }
+  for (const mutate of [
+    f => { f.manifest.parts[0].source = 'archive'; },
+    f => { f.manifest.report.opening_report = sourceReport('opening'); },
+    f => { delete f.manifest.range_index_version; },
+    f => { delete f.manifest.filter_options.historical; },
+  ]) {
+    const f = fixture({ indexed: true, checkpoint: 't5' });
+    mutate(f);
+    await assert.rejects(resolveReport(f.manifest, opts), /report|parts/);
+  }
+  const f = fixture({ indexed: true, checkpoint: 't5' });
+  await assert.rejects(resolveReport(f.manifest, { ...opts, fetchPart: async part =>
+    ({ ...await f.fetchPart(part), checkpoint: 't60' }) }), /invalid result parts/);
+  await assert.rejects(resolveReport(f.manifest, { ...opts, priceSource: 'archive' }), /checkpoint/);
+});
+
+test('date windows anchor to the latest covered day and follow the league season', () => {
+  const data = { sport: 'nba', price_source: 'historical', window: { start: '2024-12-01', end: '2026-09-01' },
+    coverage: { event_dates: ['2025-03-31', '2024-12-03', '2025-11-21', '2026-05-12'] } };
+  assert.deepEqual(presetRange('l7', data), { start: '2026-05-06', end: '2026-05-12', available: true });
+  assert.deepEqual(presetRange('l30', data), { start: '2026-04-13', end: '2026-05-12', available: true });
+  assert.deepEqual(historicalSeasons(data), [['season-2025', '2025–26'], ['season-2024', '2024–25']]);
+  assert.deepEqual(presetRange('season-2025', data), { start: '2025-11-21', end: '2026-05-12', available: true });
+  const mlb = { ...data, sport: 'mlb' };
+  assert.deepEqual(presetRange('season-2025', mlb), { start: '2025-03-31', end: '2025-11-21', available: true });
+  assert.equal(presetRange('season-2022', mlb).available, false);
+});
+
+test('historical routing is explicit and carried through every part URL', () => {
+  assert.equal(checkpointFromSearch('', 'nhl'), null);
+  assert.equal(checkpointFromSearch('', 'mlb'), 't5');
+  assert.equal(checkpointFromSearch('', 'ncaab'), 'last');
+  assert.equal(checkpointFromSearch('?historical=h10', 'ncaab'), 'h10');
+  assert.equal(reportPath('nba', 't5'), '/api/devig-results?sport=nba&historical=t5');
+  assert.equal(reportPath('nba', 'early', 'partA'), '/api/devig-results?sport=nba&historical=early&part=partA');
+  assert.equal(reportPath('nba', null, 'partA'), '/api/devig-results?sport=nba&part=partA');
+});
 
 for (const priceSource of ['archive', 'opening']) {
   test(`date-indexed ${priceSource} loads only overlapping parts and preserves every selected result`, async () => {

@@ -86,13 +86,13 @@ body.devig-page::before { display: none; }
 main.dv-main { display: block; overflow: visible; max-width: 1880px; margin: auto; padding: 18px 22px 0; }
 .dv-intro { display: flex; justify-content: space-between; align-items: center; gap: 20px; margin-bottom: 16px; }
 .dv-intro-title { min-width: 0; }
-.dv-title-row { display: flex; align-items: center; gap: 12px; margin-bottom: 5px; }
+.dv-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 5px; }
 .dv-eyebrow { color: var(--dv-muted); letter-spacing: 1.3px; font-size: 9px; font-weight: 700; margin: 0 0 7px; }
 .dv-eyebrow > span { color: var(--dv-mint); background: #173631; border: 1px solid #365e57; border-radius: 3px; padding: 1px 5px; margin-left: 5px; letter-spacing: .5px; }
 .dv-intro h1 { color: var(--dv-text); font-size: clamp(22px, 2.5vw, 28px); letter-spacing: -.65px; line-height: 1.2; margin: 0; text-align: left; }
 .dv-lede { color: var(--dv-muted); font-size: 12px; margin: 0; }
-.dv-sport-control { display: inline-flex; align-items: center; color: var(--dv-muted); font-size: 11px; font-weight: 600; flex-shrink: 0; }
-.dv-sport-control select { min-width: 74px; font-size: 11px; }
+.dv-source-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.dv-source-controls select { min-height: 32px; font-size: 11px; font-weight: 600; }
 .dv-report-meta { display: grid; justify-items: end; gap: 3px; flex-shrink: 0; font-size: 11px; color: #bfd3e5; }
 .dv-report-meta small { color: var(--dv-muted); font-size: 10px; }
 .dv-report-meta button { margin-top: 4px; font-size: 11px; }
@@ -166,6 +166,8 @@ main.dv-main { display: block; overflow: visible; max-width: 1880px; margin: aut
 #daily-caption { margin: 0 12px 12px; font-size: 10px; }
 .dv-day { display: grid; grid-template-columns: 38px minmax(0, 1fr) 65px; gap: 7px; align-items: center; font-size: 10px; font-variant-numeric: tabular-nums; min-height: 19px; }
 .dv-day > span:first-child { color: #a6bed3; }
+.dv-historical .dv-day { grid-template-columns: 76px minmax(0, 1fr) 65px; }
+.dv-historical .dv-coverage-day { flex-basis: 68px; }
 .dv-day > span:last-child { text-align: right; white-space: nowrap; }
 .dv-bar-track { height: 12px; background: #1d354a; border-radius: 2px; position: relative; overflow: hidden; }
 .dv-bar-track::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: #69869f; }
@@ -251,6 +253,9 @@ main.dv-main { display: block; overflow: visible; max-width: 1880px; margin: aut
   main.dv-main { padding: 16px 12px 0; }
   .dv-intro { align-items: start; flex-direction: column; gap: 12px; margin-bottom: 12px; }
   .dv-title-row { gap: 10px; flex-wrap: wrap; }
+  .dv-source-controls { width: 100%; }
+  .dv-source-controls label { flex: 1 0 auto; }
+  .dv-source-controls select { width: 100%; min-height: 38px; padding-inline: 5px; }
   .dv-report-meta { justify-items: start; grid-template-columns: 1fr auto; width: 100%; }
   .dv-report-meta small { grid-column: 1; }
   .dv-report-meta button { grid-column: 2; grid-row: 1 / 3; margin: 0; }

@@ -142,13 +142,21 @@
     report = normalizeReport(report);
     return [...report.cells, ...(report.best_cells || [])];
   };
-  function reportForSource(data, priceSource = 'archive') {
+  function reportForSource(data, priceSource = data?.price_source || 'archive', checkpoint) {
     data = normalizeReport(data);
+    if (priceSource === 'historical' || data?.price_source === 'historical' || checkpoint != null) {
+      if (priceSource !== 'historical' || data?.price_source !== 'historical'
+        || (checkpoint != null && data.checkpoint !== checkpoint)) throw new Error('The published report does not match the requested historical checkpoint.');
+      return data;
+    }
+    if (priceSource === 'archive' && data?.price_source === 'opening') throw new Error('The server returned opening prices instead of archived prices. Please refresh.');
     if (priceSource !== 'opening' || data?.price_source === 'opening') return data;
     if (!data?.opening_report) throw new Error('Opening odds results are unavailable. Refresh after the report is rebuilt with opening snapshots.');
     return normalizeReport(data.opening_report);
   }
-  const priceSourceLabel = source => source === 'opening' ? 'Opening odds' : 'Archived odds';
+  const priceSourceLabel = (source, checkpoint) => source === 'historical' ? `Historical · ${checkpointLabel(checkpoint)}`
+    : source === 'opening' ? 'Opening odds' : 'Archived odds';
+  const exportSuffix = f => f.priceSource === 'historical' ? `-historical-${f.checkpoint}` : f.priceSource === 'opening' ? '-opening' : '';
   const nflAliases = { pass_yds: 'pass_yd', rush_yds: 'rush_yd', rec_yds: 'rec_yd',
     pass_comp: 'pass_cmp', pass_completions: 'pass_cmp', receptions: 'rec' };
   const canonicalNflProp = prop => String(prop).split('+').map(part => nflAliases[part] || part).join('+');
@@ -208,13 +216,48 @@
     ...['1h', '2h', '1q', '2q', '3q', '4q'].flatMap(period => nbaFullGameOrder.map(prop => `${period}_${prop}`))];
   const goalTier = prop => prop === 'atgs' ? 1 : /^[1-9]\d*\+goals$/.test(prop) ? Number.parseInt(prop, 10) : null;
   const goalMarketLabel = prop => goalTier(prop) === null ? null : `ATGS - ${goalTier(prop)}+ goals`;
-  const supportedSports = ['nhl', 'nfl', 'nba'];
+  const openingTimes = ['marketopen', 'strategyopen'];
+  const sampledOpen = key => openingTimes.includes(key);
+  const checkpoints = {
+    nhl: ['early', 't360', 't240', 't180', 't120', 't60', 't30', 't15', 't5', ...openingTimes],
+    nba: ['early', 't60', 't30', 't5', ...openingTimes],
+    nfl: ['t360', 't60', 't30', 't5', ...openingTimes],
+    mlb: ['t360', 't240', 't180', 't120', 't60', 't30', 't5', ...openingTimes],
+    ncaab: ['h10', 'h12', 'h14', 'h16', 'h18', 'h20', 'h22', 't30', 'last'],
+  };
+  const supportedSports = Object.keys(checkpoints);
+  const historicalOnly = league => league === 'mlb' || league === 'ncaab';
+  const defaultCheckpoint = league => league === 'ncaab' ? 'last' : 't5';
+  const checkpointLabel = key => {
+    if (key === 'marketopen') return 'Market open · sampled';
+    if (key === 'strategyopen') return 'Strategy open · sampled';
+    if (key === 'last') return 'Last pre-tip';
+    if (key === 'early') return '10 AM ET';
+    if (key?.startsWith('h')) {
+      const hour = Number(key.slice(1));
+      return `${hour % 12 || 12} ${hour < 12 ? 'AM' : 'PM'} ET`;
+    }
+    const minutes = Number(key?.slice(1));
+    return minutes >= 60 ? `${minutes / 60}h before` : `${minutes}m before`;
+  };
+  function checkpointFromSearch(search, league) {
+    const params = new URLSearchParams(search);
+    if (!params.has('historical') && !historicalOnly(league)) return null;
+    return params.get('historical') || defaultCheckpoint(league);
+  }
+  function reportPath(league, checkpoint, part) {
+    const params = new URLSearchParams({ sport: league });
+    if (checkpoint != null) params.set('historical', checkpoint);
+    if (part) params.set('part', part);
+    return '/api/devig-results?' + params;
+  }
   const sportFromSearch = search => {
     const requested = new URLSearchParams(search).get('sport');
     return supportedSports.includes(requested) ? requested : 'nhl';
   };
   const compareProps = (a, b, league = 'nhl') => {
-    const order = league === 'nba' ? nbaPropOrder : league === 'nfl' ? propOrder : nhlPropOrder;
+    const order = league === 'nba' || league === 'ncaab' ? nbaPropOrder
+      : league === 'mlb' ? ['hr', '2+hr', '3+hr'] : league === 'nfl' ? propOrder : nhlPropOrder;
     const tdTier = prop => prop === 'attd' ? 1 : /^[1-9]\d*\+td$/.test(prop) ? Number.parseInt(prop, 10) : null;
     const index = prop => {
       if (league === 'nfl') prop = canonicalNflProp(prop);
@@ -277,7 +320,7 @@
         || JSON.stringify(a).localeCompare(JSON.stringify(b)));
   }
   function buildView(report, filters) {
-    report = reportForSource(report, filters.priceSource);
+    report = reportForSource(report, filters.priceSource, filters.checkpoint);
     const staking = filters.staking || 'flat';
     if (staking === 'quarter-kelly' && !supportsKelly(report)) throw new Error('¼ Kelly staking data is unavailable. Refresh after the report is rebuilt.');
     const books = selectedBooks(filters.book);
@@ -358,7 +401,7 @@
     return index >= 0 ? index : books.some(book => book === 'circa' || book === 'pn') ? 8 : 9;
   }
   function buildPerformers(report, filters = {}) {
-    report = reportForSource(report, filters.priceSource);
+    report = reportForSource(report, filters.priceSource, filters.checkpoint);
     if (filters.staking === 'quarter-kelly' && !supportsKelly(report)) throw new Error('¼ Kelly staking data is unavailable. Refresh after the report is rebuilt.');
     const method = filters.method || 'probit', bucket = filters.bucket || 'all';
     const columns = [...report.references].sort((a, b) => shareReferencePriority(a) - shareReferencePriority(b) || a.id.localeCompare(b.id));
@@ -426,7 +469,33 @@
     return `${part('year')}-${part('month')}-${part('day')}`;
   }
   function offsetDate(day, offset) { return new Date(Date.parse(day + 'T12:00:00Z') + offset * 86400000).toISOString().slice(0, 10); }
+  function historicalSeasons(data) {
+    const calendar = data.sport === 'mlb';
+    const years = new Set([...availableDates(data)].map(day =>
+      Number(day.slice(0, 4)) - (!calendar && day.slice(5, 7) < '07' ? 1 : 0)));
+    return [...years].sort((a, b) => b - a).map(year => [
+      `season-${year}`, calendar ? String(year) : `${year}–${String(year + 1).slice(-2)}`,
+    ]);
+  }
+  function historicalRange(preset, data) {
+    const latest = [...availableDates(data)].sort().at(-1) || data.window.end;
+    if (preset === 'published') return { ...data.window, available: true };
+    if (preset === 'yesterday') return { start: latest, end: latest, available: true };
+    if (preset === 'l7' || preset === 'l30') {
+      const start = offsetDate(latest, preset === 'l7' ? -6 : -29);
+      return { start: start < data.window.start ? data.window.start : start, end: latest, available: true };
+    }
+    const year = /^season-(\d{4})$/.exec(preset)?.[1];
+    if (!year) return null;
+    const calendar = data.sport === 'mlb';
+    const start = year + (calendar ? '-01-01' : '-07-01');
+    const end = calendar ? year + '-12-31' : `${Number(year) + 1}-06-30`;
+    const dates = [...availableDates(data)].filter(day => day >= start && day <= end).sort();
+    return { start: dates[0] || start, end: dates.at(-1) || end, available: dates.length > 0 };
+  }
+  const defaultPreset = data => data.price_source === 'historical' ? 'l30' : data.sport === 'nfl' ? 'season' : 'l7';
   function presetRange(preset, data, now = new Date()) {
+    if (data.price_source === 'historical') return historicalRange(preset, data);
     const today = easternDate(now), end = offsetDate(today, -1);
     // Match Analysis's July 1 season boundary, including Jan-June.
     const year = Number(today.slice(0, 4)) - (Number(today.slice(5, 7)) < 7 ? 1 : 0);
@@ -449,6 +518,13 @@
       : `EV from ${c.min_ev ?? 0}% to ${c.max_ev}%`;
     const oneSided = c.one_sided === 'site' ? 'missing opposite prices use the site’s 7% assumed vig'
       : c.one_sided === 'exclude' ? 'excluded' : 'see report notes';
+    if (priceSource === 'historical') {
+      const rule = c.one_sided === 'exclude' ? 'One-sided reference prices are excluded.'
+        : c.one_sided === 'site' && Number.isFinite(c.assumed_vig)
+          ? `One-sided references use up to ${Number((100 * c.assumed_vig).toFixed(2))}% assumed margin.`
+          : 'See the report notes for how one-sided prices are handled.';
+      return `Historical ${sport.toUpperCase()} offers with estimated ${ev}. ${rule}`;
+    }
     return `${priceSource === 'opening' ? 'Opening' : 'Archived'} ${sport.toUpperCase()} offers with estimated ${ev}. Recorded exchange liquidity minimum: $${c.min_liquidity ?? 50}. `
       + `One-sided reference prices: ${oneSided}. `
       + `Fees: ${typeof c.fee_policy === 'string' ? c.fee_policy : 'exchange fee estimates are included where supported; see the report notes below'}.`;
@@ -456,7 +532,10 @@
   function validateReport(data, expectedSport, nested = false, deduplicate = true) {
     data = deduplicate ? normalizeReport(data) : decodeReport(data);
     if (data?.version !== 1 || !supportedSports.includes(data.sport)
-      || (data.price_source !== undefined && !['archive', 'opening'].includes(data.price_source))
+      || (data.price_source !== undefined && !['archive', 'opening', 'historical'].includes(data.price_source))
+      || (data.price_source === 'historical'
+        ? !checkpoints[data.sport].includes(data.checkpoint) || nested || data.opening_report !== undefined
+        : historicalOnly(data.sport) || data.checkpoint !== undefined)
       || !validDate(data.window?.start) || !validDate(data.window?.end)
       || data.window.start > data.window.end || !Array.isArray(data.cells)
       || (data.best_cells !== undefined && !Array.isArray(data.best_cells))
@@ -477,7 +556,7 @@
     }
     return data;
   }
-  async function resolveReport(data, { expectedSport, fetchPart, signal, priceSource, start, end } = {}) {
+  async function resolveReport(data, { expectedSport, fetchPart, signal, priceSource, checkpoint, start, end, metadataOnly = false } = {}) {
     const checkAbort = () => {
       if (signal?.aborted) {
         const error = new Error('The results request was cancelled.');
@@ -486,7 +565,11 @@
       }
     };
     checkAbort();
-    if (data?.version !== 3) return validateReport(data, expectedSport);
+    if (data?.version !== 3) {
+      const report = validateReport(data, expectedSport);
+      if (priceSource !== undefined || checkpoint != null) reportForSource(report, priceSource, checkpoint);
+      return report;
+    }
     const invalid = () => { throw new Error('The published report has invalid result parts. Please refresh after it is rebuilt.'); };
     if (data.report_encoding !== 'chunked-indexed-v1' || !supportedSports.includes(data.sport)
       || (expectedSport && data.sport !== expectedSport) || !data.report || data.report.version !== 1
@@ -495,11 +578,16 @@
     // can be split across parts and must collapse only after assembly.
     const shell = validateReport(data.report, data.sport, false, false);
     const baseSource = shell.price_source || 'archive';
+    if (baseSource === 'historical' || priceSource === 'historical' || checkpoint != null) {
+      reportForSource(shell, priceSource, checkpoint);
+      if (data.range_index_version !== 1 || !data.filter_options?.historical
+        || Object.keys(data.filter_options).some(key => key !== 'historical')) invalid();
+    }
     const shells = { [baseSource]: shell };
     if (shell.opening_report !== undefined) shells.opening = shell.opening_report;
     const scoped = priceSource !== undefined || start !== undefined || end !== undefined;
     const source = priceSource || baseSource;
-    if (scoped && (!['archive', 'opening'].includes(source) || !shells[source] || (start !== undefined && !validDate(start))
+    if (scoped && (!Object.hasOwn(shells, source) || (start !== undefined && !validDate(start))
       || (end !== undefined && !validDate(end)) || (start && end && start > end))) invalid();
     if (data.range_index_version !== undefined && data.range_index_version !== 1) invalid();
     if (data.filter_options !== undefined) {
@@ -528,7 +616,7 @@
     };
     const expectedMetadata = Object.fromEntries(Object.entries(shells).map(([source, report]) => [source, metadata(report)]));
     for (const part of data.parts) {
-      if (!part || !['archive', 'opening'].includes(part.source) || !shells[part.source]
+      if (!part || !Object.hasOwn(shells, part.source)
         || typeof part.digest !== 'string' || !/^[a-f0-9]{64}$/.test(part.digest)
         || part.dataset !== `devig_results_${data.sport}_part_${part.digest}`
         || !['cells', 'best_cells'].every(key => Number.isSafeInteger(part[key]) && part[key] >= 0)
@@ -538,7 +626,7 @@
       if (data.range_index_version === 1 && (!validDate(part.start) || !validDate(part.end)
         || part.start > part.end || part.start < shell.window.start || part.end > shell.window.end)) invalid();
     }
-    const parts = scoped ? data.parts.filter(part => part.source === source && (data.range_index_version !== 1
+    const parts = metadataOnly ? [] : scoped ? data.parts.filter(part => part.source === source && (data.range_index_version !== 1
       || ((!start || part.end >= start) && (!end || part.start <= end)))) : data.parts;
     const decoded = new Array(parts.length);
     let cursor = 0, failed = false;
@@ -601,15 +689,20 @@
       for (const row of books) rows.push(line('books', row.book, { ...row, prop }));
       for (const row of bands) rows.push(line('odds_ranges', row.odds_band, { ...row, prop }));
     }
+    if (filters.priceSource === 'historical') {
+      headings.push('checkpoint');
+      for (const row of rows.slice(1)) row.push(filters.checkpoint);
+    }
     return rows.map(row => row.map(csvField).join(',')).join('\r\n') + '\r\n';
   }
-  const api = { aggregate, buildView, buildPerformers, shareBuckets, defaultStrategy, dateRange, availableDates, chartDates, easternDate, presetRange, sportFromSearch, configDescription, goalMarketLabel, nflMarketLabel, nbaMarketLabel, normalizeReport, validateReport, resolveReport, exportCSV, supportsKelly, reportForSource };
+  const api = { aggregate, buildView, buildPerformers, shareBuckets, defaultStrategy, dateRange, availableDates, chartDates, easternDate, presetRange, historicalSeasons, sportFromSearch, checkpointFromSearch, reportPath, configDescription, goalMarketLabel, nflMarketLabel, nbaMarketLabel, normalizeReport, validateReport, resolveReport, exportCSV, supportsKelly, reportForSource };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DevigResults = api;
   if (typeof document === 'undefined') return;
 
   PAGE = 'devig-results';
   let sport = sportFromSearch(location.search);
+  let checkpoint = checkpointFromSearch(location.search, sport);
   SPORT = sport;
   const localPreview = IS_LOCALHOST && new URLSearchParams(location.search).get('preview') === '1';
   const $ = id => document.getElementById(id);
@@ -647,21 +740,28 @@
     ast: 'Assists', goals: 'Goals', assists: 'Assists', points: 'Points', ml: 'Moneyline', spread: 'Puck line', total: 'Game total', tt: 'Team total',
     blocks: 'Blocked shots', bs: 'Blocked shots', hits: 'Hits', 'sog+bs': 'Shots + blocks', home_total: 'Home team total', away_total: 'Away team total', pp_pts: 'Power-play points' };
   const propName = prop => {
-    if (sport === 'nba') return nbaMarketLabel(prop) || String(prop).replaceAll('_', ' ');
+    if (sport === 'nba' || sport === 'ncaab') return nbaMarketLabel(prop) || String(prop).replaceAll('_', ' ');
+    if (sport === 'mlb') return ({ hr: 'Home run', '2+hr': '2+ home runs', '3+hr': '3+ home runs' })[prop] || String(prop).replaceAll('_', ' ');
     if (sport === 'nfl' && nflMarketLabel(prop)) return nflMarketLabel(prop);
     if (goalMarketLabel(prop)) return goalMarketLabel(prop);
     if (prop.startsWith('goals_under_')) return `Under ${prop.slice('goals_under_'.length)} goals`;
     const period = /^([123])p_(.+)$/.exec(prop);
     return period ? `P${period[1]} · ${propName(period[2])}` : propNames[prop] || String(prop).replaceAll('_', ' ');
   };
-  const dayLabel = day => new Date(day + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
+  const dayFormat = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
+  const historicalDayFormat = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' });
+  const dayLabel = day => (checkpoint ? historicalDayFormat : dayFormat).format(new Date(day + 'T12:00:00Z'));
   const timestamp = value => Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' ET' : 'Time unavailable';
   let report = null, view = null, requestVersion = 0, controller = null, pending = null;
-  let publishedReport = null, priceSource = 'archive', priceSourcePreference = 'archive';
+  let publishedReport = null, priceSource = checkpoint ? 'historical' : 'archive', priceSourcePreference = 'archive';
+  const savedFilters = new Map();
+  const capturedAvailability = new Map();
+  const filterGroup = () => checkpoint ? 'historical' : 'standard';
+  let explicitOpening = false;
   let publishedManifest = null, loadedScope = null, activeScopeKey = null;
-  const scopeKey = f => JSON.stringify([f.priceSource, f.start, f.end]);
+  const scopeKey = f => JSON.stringify([f.priceSource, f.checkpoint, f.start, f.end]);
   const scopeCovers = f => loadedScope && loadedScope.priceSource === f.priceSource
-    && f.start >= loadedScope.start && f.end <= loadedScope.end;
+    && loadedScope.checkpoint === f.checkpoint && f.start >= loadedScope.start && f.end <= loadedScope.end;
   const sourceOptions = () => publishedManifest?.filter_options?.[priceSource];
   try { if (localStorage.getItem('devig_results_price_source') === 'opening') priceSourcePreference = 'opening'; } catch (_) {}
   let staking = 'flat', stakingPreference = 'flat';
@@ -700,7 +800,7 @@
     if (!report || filterError(filters())) { closePerformers(); return; }
     performersRevision++;
     const f = { ...filters(), method: $('performers-method').value || 'probit', bucket: $('performers-range').value || 'all' };
-    const filterKey = JSON.stringify([f.start, f.end, f.book, f.prop, f.profitableOnly, f.method, f.bucket, f.staking, f.priceSource]);
+    const filterKey = JSON.stringify([f.start, f.end, f.book, f.prop, f.profitableOnly, f.method, f.bucket, f.staking, f.priceSource, f.checkpoint]);
     if (filterKey !== performersFilterKey) { performersPage = 0; performersDevigPage = 0; }
     performersFilterKey = filterKey;
     const matrix = buildPerformers(report, f), groups = matrix.rows, requested = $('performers-limit').value;
@@ -731,13 +831,14 @@
       sport, method: f.method, bucket: f.bucket, staking: f.staking, priceSource: f.priceSource, title: 'Devig performance', subtitle: `${sport.toUpperCase()} · ${f.prop ? propName(f.prop) : 'All markets'} · ${windowName}`,
       period: (f.start === f.end ? prettyDate(f.start) : `${prettyDate(f.start)} – ${prettyDate(f.end)}`) + ' · ET',
       scope: `${bookSelectionName(f.book, 'All betting books')} · ${devigPageLabel}`,
-      description: `${methodName(f.method)} · ${rangeLabel} · ${stakingLabel(f.staking)} · ${priceSourceLabel(f.priceSource)}`,
+      description: `${methodName(f.method)} · ${rangeLabel} · ${stakingLabel(f.staking)} · ${priceSourceLabel(f.priceSource, f.checkpoint)}`,
       criteria: `${groups.length ? `Books ${performersPage * pageSize + 1}–${Math.min((performersPage + 1) * pageSize, groups.length)} of ${groups.length}` : 'No books in this market'}${f.profitableOnly ? ' · Profitable only' : ''}`,
       generated: `Updated ${timestamp(report.generated_at)}`,
       pageNumber: performersPage + 1, pageCount, devigPageNumber: performersDevigPage + 1,
       pageLabel: `Book page ${performersPage + 1} of ${pageCount} · Devig page ${performersDevigPage + 1} of ${devigPageCount}`,
       columns: columns.map(column => ({ id: column.id, label: performerReferenceName(column) })),
       footnotes: [
+        ...(f.priceSource === 'historical' ? [checkpointNote(f.checkpoint)] : []),
         ...(f.priceSource === 'opening' ? ['Opening odds: first saved checkpoint after four sportsbooks quote a selection, not necessarily the first line posted. Missing opening prices are excluded.'] : []),
         f.staking === 'quarter-kelly' ? 'Historical replay · ¼ Kelly · Fixed 100u bankroll; 1u = 1%; no compounding. Modeled fees included.'
           : 'Historical replay · Flat 1u · 1u risk per settled offer · Modeled fees included.',
@@ -794,7 +895,7 @@
       const canvas = root.DevigResultsShare.drawCard(model);
       const blob = await new Promise((resolve, reject) => canvas.toBlob(result => result ? resolve(result) : reject(new Error('Image unavailable')), 'image/png'));
       if (!current()) return;
-      const filename = `${model.sport}-devigs-${model.method}-${model.bucket}-${f.start}-${f.end}${f.priceSource === 'opening' ? '-opening' : ''}${f.staking === 'quarter-kelly' ? '-quarter-kelly' : ''}-books-${model.pageNumber}-devigs-${model.devigPageNumber}.png`;
+      const filename = `${model.sport}-devigs-${model.method}-${model.bucket}-${f.start}-${f.end}${exportSuffix(f)}${f.staking === 'quarter-kelly' ? '-quarter-kelly' : ''}-books-${model.pageNumber}-devigs-${model.devigPageNumber}.png`;
       if (copy) {
         try {
           if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') throw new Error('Clipboard unavailable');
@@ -817,7 +918,7 @@
   }
   function notice(id, text) { $(id).textContent = text; $(id).hidden = !text; }
   function filters() {
-    return { start: $('date-start').value, end: $('date-end').value, book: $('book-filter').value, prop: $('market-filter').value,
+    return { start: $('date-start').value, end: $('date-end').value, preset: $('date-preset').value, checkpoint, book: $('book-filter').value, prop: $('market-filter').value,
       reference: $('reference-filter').value, method: $('method-filter').value, strategyMethod: $('strategy-method-filter').value, staking, priceSource,
       minimum: Math.max(1, Math.floor(number($('min-settled').value))), profitableOnly: $('profitable-only').checked };
   }
@@ -887,7 +988,7 @@
     $('date-start').value = report.window.start;
     $('date-end').value = report.window.end;
     $('date-preset').value = 'published';
-    const initialPreset = sport === 'nfl' ? 'season' : 'l7';
+    const initialPreset = defaultPreset(report);
     const initialRange = presetRange(initialPreset, report);
     if (initialRange.available) {
       $('date-preset').value = initialPreset;
@@ -911,6 +1012,7 @@
     render();
   }
   function filterError(f) {
+    if (f.preset.startsWith('season-') && !presetRange(f.preset, report)?.available) return 'This checkpoint has no results for the selected season. Choose another season or checkpoint.';
     if ($('date-preset').value === 'season' && !presetRange('season', report).available) return 'No published results are available for the current season yet.';
     if (!validDate(f.start) || !validDate(f.end) || f.start > f.end) return 'Choose a valid date range with From on or before Through.';
     if (f.start < report.window.start || f.end > report.window.end) return `The requested dates (${f.start} through ${f.end}) are not fully available. The published ${sport.toUpperCase()} report covers ${report.window.start} through ${report.window.end}. Choose Published window or dates inside that window.`;
@@ -963,11 +1065,16 @@
     const days = dateRange(f.start, f.end), available = coverageDates(), missing = days.filter(date => !available.has(date));
     const covered = days.length - missing.length, coverage = report.coverage || {};
     $('coverage-badge').textContent = `${covered} / ${days.length} days`;
-    const opening = priceSource === 'opening', offers = opening ? 'saved opening snapshots' : 'archived event offers';
+    const opening = priceSource === 'opening', offers = checkpoint ? 'historical snapshots' : opening ? 'saved opening snapshots' : 'archived event offers';
     $('coverage-summary').textContent = covered ? `${covered} of ${days.length} calendar dates have ${offers}.` : `No ${offers} are available for these calendar dates.`;
     $('coverage-days').innerHTML = days.map(date => `<span class="dv-coverage-day ${available.has(date) ? '' : 'is-missing'}" title="${esc(date)}: ${available.has(date) ? 'Event data available' : 'Event data missing'}"><i aria-hidden="true"></i><span>${esc(dayLabel(date))}</span><span class="sr-only">${available.has(date) ? 'Event data available' : 'Event data missing'}</span></span>`).join('');
     $('coverage-caution').textContent = missing.length ? `Dates without ${opening ? 'saved opening snapshots' : 'archived offers'} (including off days): ${missing.map(dayLabel).join(', ')}. Missing data is not a zero-profit result.` : 'Event-date coverage does not guarantee every market or book was captured.';
     if (opening) $('coverage-caution').textContent += ' Results only include captured opening prices; earlier history and missing books are not filled from later odds.';
+    if (checkpoint) {
+      $('coverage-caution').textContent = 'Dates without snapshots include off days. The set of available games, markets and books varies by checkpoint.';
+      $('coverage-latest').textContent = `Latest event in this report · ${[...available].sort().at(-1) || 'Unavailable'} · ET`;
+      return;
+    }
     $('coverage-latest').textContent = opening
       ? (coverage.first_opening_capture ? `Opening captures in this report: ${timestamp(coverage.first_opening_capture)}${coverage.last_opening_capture && coverage.last_opening_capture !== coverage.first_opening_capture ? ` through ${timestamp(coverage.last_opening_capture)}` : ''}.` : 'No opening captures are available in this report.')
       : (coverage.latest_archive_date ? `Latest archive: ${coverage.latest_archive_date}. Dates use Eastern time.` : 'No latest archive date was reported. Dates use Eastern time.');
@@ -976,7 +1083,8 @@
     if (!report) return;
     const requested = filters(), requestedError = filterError(requested);
     if (!requestedError && publishedManifest && !scopeCovers(requested)) {
-      closePerformers();
+      if (loadedScope?.priceSource !== requested.priceSource) clearResults();
+      else closePerformers();
       $('export').disabled = $('best-performers').disabled = true;
       notice('request-status', 'Loading results for the selected dates and prices…');
       if (activeScopeKey !== scopeKey(requested)) refresh(true, requested);
@@ -1010,7 +1118,7 @@
     const total = view.total;
     $('selected-strategy').innerHTML = `${referenceIdentity(f.reference)} / ${esc(methodName(f.method))}`;
     $('reference-filter-logos').innerHTML = referenceLogos(f.reference);
-    $('selection-caption').textContent = `${dayLabel(f.start)}–${dayLabel(f.end)} · ${bookSelectionName(f.book)} · ${f.prop ? propName(f.prop) : 'All markets'} · ${priceSourceLabel(f.priceSource)}`;
+    $('selection-caption').textContent = `${dayLabel(f.start)}–${dayLabel(f.end)} · ${bookSelectionName(f.book)} · ${f.prop ? propName(f.prop) : 'All markets'} · ${priceSourceLabel(f.priceSource, f.checkpoint)}`;
     $('summary-roi').textContent = percent(total.roi);
     $('summary-roi').className = tone(total.roi);
     $('summary-profit').textContent = signed(total.profit_units, 'u');
@@ -1026,6 +1134,7 @@
       : f.book ? `${count(total.selected)} qualifying offers at ${bookSelectionName(f.book)} for this strategy.${selectedBooks(f.book).length > 1 ? ' The same bet at different books counts as separate offers.' : ''} Match reference, method, dates and book when comparing with Analysis.`
       : `${count(total.selected)} qualifying offers. The same bet at different books is an alternative offer, not a unique-bet portfolio. Books can qualify different selections.`;
     if (priceSource === 'opening') $('offer-note').textContent = `${count(total.selected)} qualifying opening offers. Both betting and reference prices use saved opening checkpoints. Books can have different selections; opening results are a separate sample from archived-odds results.`;
+    if (checkpoint) $('offer-note').textContent = `${count(total.selected)} qualifying historical offers. ${f.book === 'best' ? 'Each line and side counts once at the best available price.' : 'Offers at different books count separately.'} Coverage varies by checkpoint.`;
     $('book-ranking-title').textContent = f.book === 'best' ? 'Best available by prop' : 'Best betting books by prop';
     $('book-ranking-caption').textContent = f.book === 'best' ? 'One highest net payout per saved line/side, after fees.'
       : 'Each prop is ranked separately. Qualifying selections differ by book.';
@@ -1053,6 +1162,9 @@
     $('price-source-methodology').textContent = priceSource === 'opening'
       ? 'Opening results use each selection’s first saved checkpoint after four sportsbooks quoted it, with independently captured sides. Opposite-side opening quotes are used only when captured no later than the selected side; otherwise the one-sided devig policy applies. No later reference quotes, betting prices or liquidity are substituted. These are captured opening prices, not guaranteed sportsbook launch prices. Select Archived odds when comparing this page with Analysis.'
       : 'To compare counts with Analysis, match reference, method, dates and book. Best available counts each saved line/side once at the highest payout after fees. All books counts offers separately at each book.';
+    if (checkpoint) $('price-source-methodology').textContent = checkpointNote(checkpoint) + (sampledOpen(checkpoint)
+      ? ' Each line and side is evaluated separately. Prices come from one snapshot and must be at most 60 minutes old. Best available uses the first eligible snapshot for each reference. Sportsbooks may have posted earlier.'
+      : ' Each report uses one historical checkpoint. Changes across checkpoints can reflect which markets and books were available, as well as price movement.');
     $('coverage-totals').textContent = `Full published window: ${count(coverage.raw_rows)} raw rows; ${count(coverage.valid_rows)} valid; ${count(coverage.graded_rows)} graded; ${count(coverage.unresolved_rows)} unresolved. Counts describe source rows, not sums across strategies.`;
     $('report-notes').replaceChildren(...(report.notes || []).map(note => { const li = document.createElement('li'); li.textContent = note; return li; }));
     const reasons = [['Archive', coverage.reasons || {}], ['Grading', coverage.grading_reasons || {}]];
@@ -1062,30 +1174,58 @@
     $('coverage-files').innerHTML = (coverage.files || []).map(file => `<tr><td>${esc(file.date)}</td><td>${esc(file.feed)}</td><td>${count(file.rows)}</td></tr>`).join('')
       || '<tr><td colspan="3" class="dv-table-empty">No archived files in the report window.</td></tr>';
   }
-  function acceptReport(data) {
-    const previous = report ? filters() : null;
+  function checkpointNote(key) {
+    if (key === 'marketopen') return 'Market open · First historical sample with at least four sportsbooks on the same line and side. Later books are excluded.';
+    if (key === 'strategyopen') return 'Strategy open · First historical sample with at least four sportsbooks, including the betting book and every devig book. Prices freeze before EV is checked.';
+    if (key === 'last') return 'Last pre-tip snapshot on the two-hour grid from 10 AM to 10 PM ET. Actual time before tip varies by game.';
+    if (key === 'early' || key.startsWith('h')) return `Historical prices at or before ${checkpointLabel(key)} on each event date. Only pregame snapshots are included.`;
+    const mins = Number(key.slice(1));
+    const lead = mins < 60 ? `${mins} minutes` : mins === 60 ? '1 hour' : `${mins / 60} hours`;
+    return `The cutoff is ${lead} before the scheduled start. Snapshots may be earlier.`;
+  }
+  function sourceControls() {
+    const opening = priceSource === 'opening' || sampledOpen(checkpoint);
+    document.body.classList.toggle('dv-historical', !!checkpoint);
+    $('price-source').value = opening ? 'opening' : priceSource;
+    $('price-source').querySelector('option[value="archive"]').disabled = historicalOnly(sport);
+    $('price-source').querySelector('option[value="opening"]').disabled = !checkpoints[sport].includes('strategyopen');
+    $('checkpoint-control').hidden = !opening && !checkpoint;
+    if (opening) {
+      const choices = openingTimes.map(key => [key, checkpointLabel(key)]);
+      if (!historicalOnly(sport) && capturedAvailability.get(sport) !== false) choices.unshift(['captured', 'Market open · captured']);
+      options('checkpoint-filter', choices, null, checkpoint || 'captured');
+    } else if (checkpoint) {
+      const valid = checkpoints[sport].includes(checkpoint);
+      options('checkpoint-filter', checkpoints[sport].filter(key => !sampledOpen(key)).map(key => [key, checkpointLabel(key)]), valid ? null : 'Choose time', valid ? checkpoint : '');
+      if (!valid) $('checkpoint-filter').options[0].disabled = true;
+    }
+  }
+  function acceptReport(data, nextSource, previous = report ? filters() : savedFilters.get(filterGroup())) {
     const next = validateReport(data, sport);
-    const nextSource = priceSourcePreference === 'opening' && next.opening_report ? 'opening' : 'archive';
-    const active = reportForSource(next, nextSource);
+    const active = reportForSource(next, nextSource, checkpoint);
     publishedReport = next;
     priceSource = nextSource;
     report = active;
     staking = supportsKelly(report) ? stakingPreference : 'flat';
-    $('price-source').value = priceSource;
-    $('price-source').querySelector('option[value="opening"]').disabled = !publishedReport.opening_report;
-    $('price-source-note').textContent = priceSource === 'opening'
+    sourceControls();
+    $('price-source-note').textContent = checkpoint ? checkpointNote(checkpoint) : priceSource === 'opening'
       ? 'Opening odds · First saved checkpoint after four sportsbooks quote a selection, not necessarily its first posted line. Only captured opening prices are included.'
-      : !publishedReport.opening_report ? 'Archived odds · Opening results will be available when this report is rebuilt with saved opening snapshots.'
+      : !publishedReport.opening_report ? 'Archived odds · Captured opens are unavailable for this report. Choose Opening odds for sampled history.'
         : 'Archived odds · Latest saved daily prices for each selection. Select Opening odds to replay the captured opening prices.';
     $('report-content').hidden = false;
     $('report-content').setAttribute('aria-busy', 'false');
     $('report-window').textContent = `${dayLabel(report.window.start)}–${dayLabel(report.window.end)} · ${report.window.days || dateRange(report.window.start, report.window.end).length} days · ET`;
     $('generated').textContent = `Published ${timestamp(report.generated_at)}`;
     for (const id of ['date-start', 'date-end']) { $(id).min = report.window.start; $(id).max = report.window.end; }
+    const presets = checkpoint
+      ? [['yesterday', 'Latest event day'], ['l7', 'Latest 7 days'], ['l30', 'Latest 30 days'], ...historicalSeasons(report)]
+      : [['yesterday', 'Yesterday'], ['l7', 'L7'], ['season', 'SZN']];
+    options('date-preset', [...presets, ['published', 'Published window'], ['custom', 'Custom dates']],
+      null, previous?.preset, 'Selected season');
     const choices = sourceOptions(), cells = choices ? [] : reportCells(report);
     const books = [...new Set(choices?.books || cells.map(cell => cell.book))].sort((a, b) => a === 'best' ? -1 : b === 'best' ? 1 : a.localeCompare(b));
     populateBookFilter(books, previous?.book ?? new URLSearchParams(location.search).get('book') ?? '');
-    const props = [...new Set([...(sport === 'nfl' ? ['attd'] : []), ...(choices?.props || cells.map(cell => cell.prop))])].sort((a, b) => compareProps(a, b, sport));
+    const props = [...new Set([...(sport === 'nfl' && !checkpoint ? ['attd'] : []), ...(choices?.props || cells.map(cell => cell.prop))])].sort((a, b) => compareProps(a, b, sport));
     options('market-filter', props.map(prop => [prop, propName(prop)]), 'All markets', previous?.prop, previous?.prop ? propName(previous.prop) : null);
     const previousReference = selectedReference(report, previous?.reference);
     options('reference-filter', report.references.map(item => [item.id, referenceName(item.id)]), null, previousReference, previousReference ? referenceName(previousReference) : null);
@@ -1104,6 +1244,8 @@
       // Retain custom dates exactly; a narrower replacement report must not silently clip them.
       $('date-start').value = previous.start;
       $('date-end').value = previous.end;
+      $('min-settled').value = previous.minimum;
+      $('profitable-only').checked = previous.profitableOnly;
       applyDatePreset();
     }
   }
@@ -1124,9 +1266,7 @@
     report = null;
     publishedReport = null;
     publishedManifest = null; loadedScope = null; activeScopeKey = null;
-    priceSource = 'archive';
-    $('price-source').value = priceSource;
-    $('price-source').querySelector('option[value="opening"]').disabled = true;
+    priceSource = checkpoint ? 'historical' : explicitOpening ? 'opening' : 'archive';
     $('price-source-note').textContent = '';
     staking = 'flat';
     renderStaking();
@@ -1138,11 +1278,16 @@
     for (const id of ['book-filter', 'market-filter', 'reference-filter', 'method-filter']) $(id).replaceChildren();
     $('date-start').value = '';
     $('date-end').value = '';
-    $('report-window').textContent = sport === 'nfl' ? 'Current season · ET' : 'Last 7 complete days · ET';
     $('date-preset').value = 'published';
     notice('filter-status', '');
   }
   function refresh(reuseManifest = false, requestedFilters = null) {
+    if (checkpoint && !checkpoints[sport].includes(checkpoint)) {
+      notice('request-status', `That historical checkpoint is unavailable for ${sport.toUpperCase()}. Choose another time.`);
+      $('generated').textContent = 'Report unavailable';
+      $('report-content').setAttribute('aria-busy', 'false');
+      return;
+    }
     reuseManifest = reuseManifest === true && !!publishedManifest;
     if (pending && !reuseManifest) return pending;
     if (reuseManifest) {
@@ -1150,6 +1295,8 @@
     }
     const version = requestVersion;
     const requestedSport = sport;
+    const requestedCheckpoint = checkpoint;
+    const endpoint = (part) => (localPreview ? '' : API_BASE) + reportPath(requestedSport, requestedCheckpoint, part);
     controller = new AbortController();
     const activeController = controller;
     const timeout = setTimeout(() => activeController.abort(), 120000);
@@ -1159,30 +1306,38 @@
       try {
         let raw = publishedManifest;
         if (!reuseManifest) {
-          const response = await fetch(`${localPreview ? '' : API_BASE}/api/devig-results?sport=${requestedSport}`, { cache: 'no-cache', signal: activeController.signal });
+          const response = await fetch(endpoint(), { cache: 'no-cache', signal: activeController.signal });
           if (version !== requestVersion) return;
+          if (!response.ok && requestedCheckpoint) throw new Error(`Historical ${requestedSport.toUpperCase()} results for ${checkpointLabel(requestedCheckpoint)} are unavailable. Choose another checkpoint or refresh later.`);
           if (response.status === 404 || response.status === 503) throw new Error(`No ${requestedSport.toUpperCase()} devig report has been published yet. Results appear after the archived report is built.`);
           if (!response.ok) throw new Error('Unable to load the published results. Please try again.');
           raw = await response.json();
         }
         if (version !== requestVersion) return;
-        const previous = requestedFilters || (report ? filters() : null);
+        const previous = requestedFilters || (report ? filters() : savedFilters.get(filterGroup()));
         const shell = raw?.version === 3 ? validateReport(raw.report, requestedSport) : validateReport(raw, requestedSport);
-        const selectedSource = (previous?.priceSource || priceSourcePreference) === 'opening' && shell.opening_report ? 'opening' : shell.price_source || 'archive';
-        const preset = presetRange(previous ? $('date-preset').value : requestedSport === 'nfl' ? 'season' : 'l7', shell);
+        if (requestedCheckpoint && raw?.version !== 3) throw new Error('The historical results index is unavailable. Choose another checkpoint or refresh later.');
+        if (!requestedCheckpoint && shell.price_source === 'historical') throw new Error('The server returned historical prices for a different source. Please refresh.');
+        if (!requestedCheckpoint) capturedAvailability.set(requestedSport, !!shell.opening_report);
+        if (explicitOpening && !shell.opening_report) throw new Error('Captured opens are unavailable. Choose a sampled opening or select Archived odds.');
+        const selectedSource = requestedCheckpoint ? 'historical'
+          : (explicitOpening || priceSourcePreference === 'opening') && shell.opening_report ? 'opening' : 'archive';
+        reportForSource(shell, selectedSource, requestedCheckpoint);
+        const preset = presetRange(previous?.preset || defaultPreset(shell), shell);
         const range = previous ? preset || previous : preset.available ? preset : shell.window;
-        const selection = { priceSource: selectedSource, start: range.start, end: range.end };
+        const selection = { priceSource: selectedSource, checkpoint: requestedCheckpoint, start: range.start, end: range.end };
         // Keep invalid/custom dates visible for the normal filter error; never
         // silently clip them or substitute a different season's results.
-        const validRange = validDate(selection.start) && validDate(selection.end) && selection.start <= selection.end;
-        const scope = raw.version === 3 ? { priceSource: selectedSource,
-          ...(validRange ? { start: selection.start, end: selection.end } : {}) } : {};
+        const validRange = validDate(selection.start) && validDate(selection.end) && selection.start <= selection.end
+          && selection.start >= shell.window.start && selection.end <= shell.window.end;
+        const scope = raw.version === 3 ? { priceSource: selectedSource, checkpoint: requestedCheckpoint,
+          ...(validRange ? { start: selection.start, end: selection.end } : { metadataOnly: true }) } : {};
         activeScopeKey = scopeKey(selection);
         const data = await resolveReport(raw, {
           ...scope,
           expectedSport: requestedSport, signal: activeController.signal,
           fetchPart: async part => {
-            const response = await fetch(`${localPreview ? '' : API_BASE}/api/devig-results?sport=${requestedSport}&part=${encodeURIComponent(part.dataset)}`, {
+            const response = await fetch(endpoint(part.dataset), {
               cache: 'force-cache', signal: activeController.signal,
             });
             if (!response.ok) {
@@ -1195,14 +1350,14 @@
         });
         if (version !== requestVersion) return;
         publishedManifest = raw.version === 3 ? raw : null;
-        loadedScope = raw.version === 3 ? { priceSource: selectedSource,
-          ...(raw.range_index_version === 1 && validRange ? { start: selection.start, end: selection.end } : shell.window) } : null;
-        acceptReport(data);
+        loadedScope = raw.version === 3 && validRange ? { priceSource: selectedSource, checkpoint: requestedCheckpoint,
+          ...(raw.range_index_version === 1 ? { start: selection.start, end: selection.end } : shell.window) } : null;
+        acceptReport(data, selectedSource);
         if (version === requestVersion) notice('request-status', '');
       } catch (error) {
         if (version !== requestVersion) return;
         const message = error.name === 'AbortError' ? 'The request timed out. Please refresh to try again.' : error.message;
-        notice('request-status', report ? `Showing the previously loaded report. ${message}` : message);
+        notice('request-status', report && view ? `Showing the previously loaded report. ${message}` : message);
         if (!report) $('generated').textContent = 'Report unavailable';
       } finally {
         clearTimeout(timeout);
@@ -1228,29 +1383,46 @@
     if (nbaMarketsNote) nbaMarketsNote.hidden = sport !== 'nba';
     $('page-title').textContent = `${sport.toUpperCase()} devig results`;
     document.title = `${sport.toUpperCase()} devig results | +EV Sharps`;
-    $('report-window').textContent = sport === 'nfl' ? 'Current season · ET' : 'Last 7 complete days · ET';
+    $('report-window').textContent = checkpoint ? 'Historical odds · ET' : sport === 'nfl' ? 'Current season · ET' : 'Last 7 complete days · ET';
+    sourceControls();
   }
-  function setSport(next) {
-    if (!supportedSports.includes(next) || next === sport) return;
+  function setDataset(next, nextCheckpoint, opening = false) {
+    if (!supportedSports.includes(next)) return;
+    if (next !== sport) savedFilters.clear();
+    else if (report) savedFilters.set(filterGroup(), filters());
     requestVersion++;
     controller?.abort();
     controller = null;
     pending = null;
     sport = next;
+    checkpoint = nextCheckpoint;
+    explicitOpening = opening;
     clearReport();
     notice('request-status', '');
     $('generated').textContent = 'Loading published results…';
     $('refresh').disabled = false;
     const url = new URL(location.href); url.searchParams.set('sport', sport);
+    if (checkpoint) url.searchParams.set('historical', checkpoint); else url.searchParams.delete('historical');
     history.replaceState(null, '', url);
     sportHeading();
     refresh();
   }
   sportHeading();
-  $('sport-filter').addEventListener('change', () => setSport($('sport-filter').value));
+  $('sport-filter').addEventListener('change', () => {
+    const next = $('sport-filter').value;
+    if (sampledOpen(checkpoint) && checkpoints[next]?.includes(checkpoint)) return setDataset(next, checkpoint);
+    if (priceSource === 'opening' && next === 'mlb') return setDataset(next, 'strategyopen');
+    setDataset(next, checkpoint || historicalOnly(next) ? defaultCheckpoint(next) : null);
+  });
+  $('checkpoint-filter').addEventListener('change', () => {
+    const next = $('checkpoint-filter').value;
+    if (next === 'captured') return setDataset(sport, null, true);
+    setDataset(sport, next);
+  });
   window.addEventListener('popstate', () => {
     const next = sportFromSearch(location.search);
-    if (next !== sport) setSport(next);
+    const time = checkpointFromSearch(location.search, next);
+    if (next !== sport || time !== checkpoint) setDataset(next, time);
     else { setBookFilter(new URLSearchParams(location.search).get('book') || ''); render(); }
   });
   $('book-filter-button').addEventListener('click', () => {
@@ -1308,13 +1480,19 @@
   $('refresh').addEventListener('click', refresh);
   $('reset-filters').addEventListener('click', () => resetFilters());
   $('price-source').addEventListener('change', () => {
-    if (!publishedReport) return;
     const next = $('price-source').value;
-    if (!['archive', 'opening'].includes(next) || (next === 'opening' && !publishedReport.opening_report)) return;
+    if (next === 'historical') return setDataset(sport, defaultCheckpoint(sport));
+    if (next === 'opening' && checkpoints[sport].includes('strategyopen') &&
+        (checkpoint || !publishedReport?.opening_report)) {
+      return setDataset(sport, 'strategyopen');
+    }
+    if (!['archive', 'opening'].includes(next) || historicalOnly(sport)) return;
     priceSourcePreference = next;
     try { localStorage.setItem('devig_results_price_source', next); } catch (_) {}
+    if (checkpoint || !publishedReport) return setDataset(sport, null, next === 'opening');
+    explicitOpening = next === 'opening';
     if (publishedManifest) { priceSource = next; render(); }
-    else acceptReport(publishedReport);
+    else acceptReport(publishedReport, next);
   });
   for (const [id, mode] of [['staking-flat', 'flat'], ['staking-kelly', 'quarter-kelly']]) $(id).addEventListener('click', () => {
     if (!report || (mode === 'quarter-kelly' && !supportsKelly(report))) return;
@@ -1341,7 +1519,7 @@
   $('export').addEventListener('click', () => {
     if (!view || !report) return;
     const f = filters(), url = URL.createObjectURL(new Blob([exportCSV(view, f)], { type: 'text/csv;charset=utf-8;' }));
-    const anchor = document.createElement('a'); anchor.href = url; anchor.download = `${sport}-devig-results-${f.start}-${f.end}${f.priceSource === 'opening' ? '-opening' : ''}${f.staking === 'quarter-kelly' ? '-quarter-kelly' : ''}.csv`; anchor.click();
+    const anchor = document.createElement('a'); anchor.href = url; anchor.download = `${sport}-devig-results-${f.start}-${f.end}${exportSuffix(f)}${f.staking === 'quarter-kelly' ? '-quarter-kelly' : ''}.csv`; anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
   $('account-link').href = `profile${HTML}`;

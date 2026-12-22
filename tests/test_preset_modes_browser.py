@@ -41,6 +41,68 @@ def first(page):
     return page.locator('#dev-picker .dev-chip').first
 
 
+def check_historical(browser, origin, width, slug):
+    page = browser.new_page(viewport=dict(width=width, height=850))
+    errors, requests = [], []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    college = slug == 'ncaab'
+    feed, prop, live_prop = ('ncaab', 'spread', 'spread') if college else ('nhl', '2+goals', 'atgs')
+    helpers['mock_page'](page, [live_prop, 'ml'] if college else [live_prop])
+    stats = {window: dict(roi=roi, wins=20, losses=10, profit=roi * .3)
+             for window, roi in [('All', 5), ('SZN', 4), ('L7', 6)]}
+    report = dict(payload(feed), price_source='historical', checkpoint='last' if college else 't5',
+                  records=pack_records({'worst': {'best': {f'{prop}-vs-fd': stats, 'atgs-vs-dk': stats}}}))
+
+    def historical(route):
+        requests.append(route.request.url)
+        route.fulfill(status=503 if len(requests) == 1 else 200, json=report)
+
+    page.route('**/presets/*_historical.json*', historical)
+    page.goto(f'{origin}/{slug}.html?devig=pn&weight=1&required=pn')
+    page.wait_for_function("document.getElementById('data-status')?.hidden === true")
+    page.evaluate('''async () => {
+        METHOD=''; DEV_WINDOW='All'; setBookSelection('');
+        await initDevPicker(getTopDevigs('best'));
+    }''')
+    assert requests == []
+    page.select_option('#dev-preset-prices', 'historical')
+    retry = page.locator('#dev-picker-row [data-preset-retry]')
+    expect(retry).to_have_text('Retry historical presets')
+    expect(retry).to_be_visible()
+    retry.click()
+    expect(first(page)).to_have_attribute('data-prop', prop)
+    expect(page.locator('#dev-picker .dev-chip')).to_have_count(1)
+    expect(first(page).locator('.dev-roi')).to_have_text('+5% ROI')
+    summary = page.locator('#dev-historical-window')
+    expect(summary).to_be_visible()
+    expect(summary).to_contain_text('2-hour ET' if college else 'T−5')
+    expect(summary).to_contain_text('2026-10-13')
+    page.select_option('#dev-window-select', 'SZN')
+    expect(first(page).locator('.dev-roi')).to_have_text('+4% ROI')
+    page.select_option('#dev-window-select', 'L7')
+    expect(first(page).locator('.dev-roi')).to_have_text('+6% ROI')
+    helpers['assert_bounds'](page, width)
+    assert page.evaluate('''() => {
+        const controls = ['dev-window-select', 'dev-preset-prices', 'dev-preset-staking'].map(id =>
+            document.getElementById(id).getBoundingClientRect());
+        return controls[0].right <= controls[1].left && controls[1].right <= controls[2].left
+            && controls[1].width >= 85 && controls[2].right <= innerWidth;
+    }''')
+    page.locator('#dev-picker-row').screenshot(path=str(Path(tempfile.gettempdir()) / f'history-{slug}-{width}.png'))
+    first(page).click()
+    assert page.locator('#prop-options input:checked').evaluate_all('inputs => inputs.map(x => x.value)') == [live_prop]
+    page.evaluate('openPreloadsWindow()')
+    expect(page.locator('#preload-preset-prices')).to_have_value('historical')
+    expect(page.locator('#preload-preset-note')).to_contain_text('2026-10-13')
+    page.select_option('#preload-preset-prices', 'closing')
+    expect(page.locator('#dev-preset-prices')).to_have_value('closing')
+    expect(summary).to_be_hidden()
+    assert len(requests) == 2 and all(url.endswith(f'/{feed}_historical.json') for url in requests)
+    assert not errors, errors
+    page.close()
+    print(f'PASS {slug} historical controls, retry, timing and apply at {width}px', flush=True)
+
+
 def check_strip(browser, origin, width, zoom=1):
     page = browser.new_page(viewport=dict(width=width, height=800))
     errors = []
@@ -133,6 +195,18 @@ def check_modes(browser, origin, width):
     assert requests == [], 'Opening must not load until requested'
     expect(page.locator('#dev-preset-prices')).to_have_value('closing')
     expect(page.locator('#dev-preset-staking')).to_have_value('flat')
+    def sampled(route):
+        checkpoint = 'marketopen' if '_marketopen.' in route.request.url else 'strategyopen'
+        route.fulfill(json=dict(payload(), price_source='historical', checkpoint=checkpoint))
+
+    for point, note in [('marketopen', 'Sampled market open'), ('strategyopen', 'Sampled strategy open')]:
+        page.route(f'**/presets/nhl_{point}.json*', sampled)
+        page.select_option('#dev-preset-prices', point)
+        expect(page.locator('#dev-historical-window')).to_contain_text(note)
+        expect(first(page)).to_have_attribute('data-prop', 'atgs')
+        helpers['assert_bounds'](page, width)
+    page.select_option('#dev-preset-prices', 'closing')
+    expect(page.locator('#dev-historical-window')).to_be_hidden()
     expect(first(page)).to_have_attribute('data-value', 'pn')
     expect(first(page).locator('.dev-roi')).to_have_text('+40% ROI')
     assert page.locator('#dev-picker .dev-profit').count() == 0
@@ -351,6 +425,8 @@ def main():
             browser = playwright.chromium.launch(headless=True, args=['--disable-logging', f'--log-file={Path(tempfile.gettempdir()) / "preset-modes-chromium.log"}'])
             for width in [1280, 320]:
                 check_modes(browser, f'http://localhost:{server.server_port}', width)
+                for slug in ['atgs2', 'ncaab']:
+                    check_historical(browser, f'http://localhost:{server.server_port}', width, slug)
             for width, zoom in [(1440, 1), (1440, 0.7), (720, 1), (320, 1)]:
                 check_strip(browser, f'http://localhost:{server.server_port}', width, zoom)
             browser.close()

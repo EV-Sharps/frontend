@@ -4,6 +4,30 @@ let DEV_PRICE_SOURCE = 'closing';
 let DEV_STAKING = 'flat';
 let DEV_METRIC = 'roi';
 const OPENING_PRESET_CACHE = new Map();
+const HISTORICAL_PRESET_CACHE = new Map();
+const SAMPLED_OPEN_PRESETS = {
+	marketopen: { label: 'Mkt open', cache: new Map(), note: 'Sampled market open · First snapshot with 4+ books on this line and side' },
+	strategyopen: { label: 'Strat open', cache: new Map(), note: 'Sampled strategy open · First snapshot with 4+ books including the bet and devig books, before checking EV' },
+};
+
+function hasSampledOpens(feed = presetFeed()) {
+	return ({ nhl: ['atgs'], nba: ['nba', 'pts', 'threes'], nfl: ['tds'], mlb: ['dingers', 'recap'] })[feed]?.includes(PAGE) === true;
+}
+
+function isHistoricalPreset(source = DEV_PRICE_SOURCE) {
+	return source === 'historical' || Object.hasOwn(SAMPLED_OPEN_PRESETS, source);
+}
+
+function presetSourceName() {
+	return SAMPLED_OPEN_PRESETS[DEV_PRICE_SOURCE]?.label.toLowerCase() || DEV_PRICE_SOURCE;
+}
+const HISTORICAL_PRESET_PAGES = {
+	nhl: ['nhl', 'atgs', 'atgs2'],
+	nba: ['nba', 'pts', 'threes'],
+	nfl: ['nfl', 'tds', 'tds2', 'ftd'],
+	mlb: ['dingers', 'dingers2', 'recap'],
+	ncaab: ['ncaab'],
+};
 
 function presetFeed(page = PAGE, sport = SPORT) {
 	const name = String(sport || '').toLowerCase();
@@ -11,9 +35,18 @@ function presetFeed(page = PAGE, sport = SPORT) {
 	return /^(main|main_recap|preseason)$/.test(page) && !name.endsWith('_main') ? `${name}_main` : name;
 }
 
-// Opening presets are data only: loading them must never replace the live RECORD global.
-function decodePresetRecords(packed) {
-	const bad = () => { throw new Error('Invalid opening preset records'); };
+function historicalPresetCheckpoint(feed = presetFeed()) {
+	if (!Object.hasOwn(HISTORICAL_PRESET_PAGES, feed)) return null;
+	return feed === 'ncaab' ? 'last' : 't5';
+}
+
+function supportsHistoricalPresets() {
+	return HISTORICAL_PRESET_PAGES[presetFeed()]?.includes(PAGE) === true;
+}
+
+// Additional preset sources must never replace the live RECORD global.
+function decodePresetRecords(packed, source = 'opening') {
+	const bad = () => { throw new Error(`Invalid ${source} preset records`); };
 	const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 	if (!object(packed) || packed.v !== 1 || !Array.isArray(packed.fields) || !Array.isArray(packed.windows) || !Array.isArray(packed.rows)) return bad();
 	const metrics = new Set(['wins', 'losses', 'pushes', 'pending', 'ungraded', 'profit', 'kelly', 'kelly_stake_units', 'roi', 'kelly_roi']);
@@ -54,15 +87,30 @@ function decodePresetRecords(packed) {
 	return records;
 }
 
-function validateOpeningPreset(payload, feed) {
-	if (!payload || payload.schema_version !== 1 || payload.feed !== feed || payload.price_source !== 'opening'
+function validatePresetPayload(payload, feed, source) {
+	const historical = isHistoricalPreset(source);
+	const checkpoint = source === 'historical' ? historicalPresetCheckpoint(feed) : hasSampledOpens(feed) && source;
+	if (!payload || payload.schema_version !== 1 || payload.feed !== feed || payload.price_source !== (historical ? 'historical' : source)
+		|| (historical && (!checkpoint || payload.checkpoint !== checkpoint))
 		|| typeof payload.available !== 'boolean' || payload.kelly_metric !== 'units_per_100_settled'
 		|| typeof payload.kelly_available !== 'boolean' || typeof payload.updated !== 'string' || !Number.isFinite(Date.parse(payload.updated))) {
-		throw new Error('Invalid opening preset report');
+		throw new Error(`Invalid ${source} preset report`);
 	}
-	if (payload.window !== null && (!payload.window || !/^\d{4}-\d{2}-\d{2}$/.test(payload.window.start)
-		|| !/^\d{4}-\d{2}-\d{2}$/.test(payload.window.end) || payload.window.start > payload.window.end)) throw new Error('Invalid opening preset window');
-	return { ...payload, records: decodePresetRecords(payload.records) };
+	if ((payload.window !== null || (historical && payload.available)) &&
+		(!payload.window || !/^\d{4}-\d{2}-\d{2}$/.test(payload.window.start)
+		|| !/^\d{4}-\d{2}-\d{2}$/.test(payload.window.end) || payload.window.start > payload.window.end)) throw new Error(`Invalid ${source} preset window`);
+	return { ...payload, records: decodePresetRecords(payload.records, source) };
+}
+
+function validateOpeningPreset(payload, feed) {
+	return validatePresetPayload(payload, feed, 'opening');
+}
+
+function presetSourceCache(source) {
+	if (source === 'historical' && supportsHistoricalPresets()) return HISTORICAL_PRESET_CACHE;
+	if (source === 'opening') return OPENING_PRESET_CACHE;
+	if (Object.hasOwn(SAMPLED_OPEN_PRESETS, source) && hasSampledOpens()) return SAMPLED_OPEN_PRESETS[source].cache;
+	return null;
 }
 
 function getPresetRecordSource() {
@@ -71,8 +119,9 @@ function getPresetRecordSource() {
 		updated: typeof RECORD_UPD === 'undefined' ? null : RECORD_UPD,
 	};
 	const feed = presetFeed();
-	if (!feed) return { status: 'unavailable', records: null };
-	const entry = OPENING_PRESET_CACHE.get(feed);
+	const cache = presetSourceCache(DEV_PRICE_SOURCE);
+	if (!feed || !cache) return { status: 'unavailable', records: null };
+	const entry = cache.get(feed);
 	if (!entry) return { status: 'idle', records: null };
 	if (entry.status !== 'ready') return { status: entry.status, records: null };
 	return { ...entry.report, updated: entry.report.source_updated || entry.report.updated,
@@ -130,10 +179,32 @@ function presetKellyTitle(row) {
 	return `¼ Kelly: ${presetProfitLabel(row)} net profit on ${row.kellyStakeUnits.toLocaleString('en-US', { maximumFractionDigits: 2 })}u settled stake. Fixed 100u bankroll; no compounding.`;
 }
 
+function presetLoadMessage() {
+	if (DEV_PRICE_SOURCE === 'closing') return '';
+	const { status } = getPresetRecordSource();
+	if (status === 'ready') return '';
+	if (status === 'loading' || status === 'idle') return `Loading ${presetSourceName()} presets…`;
+	return isHistoricalPreset() ? 'Historical presets unavailable.' : 'Opening presets unavailable.';
+}
+
+function historicalPresetDescription(source) {
+	if (source.status === 'error') return 'Historical presets could not load. Retry or choose Close or Open.';
+	if (source.status === 'unavailable') return 'No historical presets are available for this page yet.';
+	if (source.status !== 'ready') return 'Loading historical presets…';
+	const label = SAMPLED_OPEN_PRESETS[source.checkpoint]?.note || (source.checkpoint === 'last'
+		? 'Mains only · Last pre-tip checkpoint on the 2-hour ET schedule'
+		: 'T−5 · Five minutes before scheduled start');
+	return `${label}. SZN and rolling windows end ${source.window.end}.`;
+}
+
 function presetModeDescription() {
 	const source = getPresetRecordSource();
 	let description = '';
-	if (DEV_PRICE_SOURCE === 'opening') {
+	if (isHistoricalPreset()) {
+		description = historicalPresetDescription(source);
+		if (source.window) description += ` All-time covers ${source.window.start} to ${source.window.end}.`;
+		if (source.status === 'ready' && DEV_STAKING === 'quarter-kelly' && !source.kelly_available) description += ' ¼ Kelly results are unavailable for this history.';
+	} else if (DEV_PRICE_SOURCE === 'opening') {
 		if (['idle', 'loading'].includes(source.status)) description = 'Loading opening presets…';
 		else if (source.status === 'error') description = 'Opening presets could not load. Retry or select Close.';
 		else if (source.status === 'unavailable') description = 'No captured opening presets are available for this sport yet.';
@@ -164,7 +235,8 @@ function syncPresetModeControls() {
 		element.textContent = note; element.hidden = !note;
 	});
 	document.querySelectorAll('[data-preset-retry]').forEach(button => {
-		button.hidden = DEV_PRICE_SOURCE !== 'opening' || getPresetRecordSource().status !== 'error';
+		button.hidden = DEV_PRICE_SOURCE === 'closing' || getPresetRecordSource().status !== 'error';
+		button.textContent = `Retry ${presetSourceName()} presets`;
 	});
 }
 
@@ -179,38 +251,48 @@ function refreshPresetViews() {
 	if (focusedId) document.getElementById(focusedId)?.querySelector('input:checked')?.focus({ preventScroll: true });
 }
 
-function ensureOpeningPresets({ retry = false } = {}) {
+function ensurePresetSource(source = DEV_PRICE_SOURCE, { retry = false } = {}) {
 	const feed = presetFeed();
-	if (!feed) return Promise.resolve();
-	const prior = OPENING_PRESET_CACHE.get(feed);
+	const cache = presetSourceCache(source);
+	if (!feed || !cache) return Promise.resolve();
+	const prior = cache.get(feed);
 	if (prior && (prior.status !== 'error' || !retry)) return prior.promise || Promise.resolve(prior.report);
 	const entry = { status: 'loading' };
-	OPENING_PRESET_CACHE.set(feed, entry);
+	cache.set(feed, entry);
 	entry.promise = (async () => {
 		try {
-			const response = await fetch(`presets/${feed}_opening.json`, { cache: 'no-cache' });
-			if (!response.ok) throw new Error('Opening preset request failed');
-			entry.report = validateOpeningPreset(await response.json(), feed);
+			const response = await fetch(`presets/${feed}_${source}.json`, { cache: 'no-cache' });
+			if (!response.ok) throw new Error('Preset request failed');
+			entry.report = validatePresetPayload(await response.json(), feed, source);
 			entry.status = 'ready';
 		} catch (_) { entry.status = 'error'; }
-		if (DEV_PRICE_SOURCE === 'opening' && presetFeed() === feed) refreshPresetViews();
+		if (DEV_PRICE_SOURCE === source && presetFeed() === feed && cache.get(feed) === entry) refreshPresetViews();
 	})();
 	return entry.promise;
 }
 
+function ensureOpeningPresets(options) {
+	return ensurePresetSource('opening', options);
+}
+
 function setPresetMode(kind, value) {
-	if (kind === 'prices' && ['closing', 'opening'].includes(value)) DEV_PRICE_SOURCE = value;
+	if (kind === 'prices' && (value === 'closing' || presetSourceCache(value))) DEV_PRICE_SOURCE = value;
 	else if (kind === 'staking' && ['flat', 'quarter-kelly'].includes(value)) DEV_STAKING = value;
 	else if (kind === 'metric' && ['roi', 'profit'].includes(value)) DEV_METRIC = value;
 	else return;
-	if (DEV_PRICE_SOURCE === 'opening') ensureOpeningPresets();
+	if (DEV_PRICE_SOURCE !== 'closing') ensurePresetSource();
 	refreshPresetViews();
 }
 
 function appendPresetModeControls(container, prefix) {
 	const controls = document.createElement('div');
 	controls.className = 'dev-preset-modes';
-	for (const [kind, label, choices] of [['prices', 'Prices', [['closing', 'Close'], ['opening', 'Open']]],
+	const prices = [['closing', 'Close'], ['opening', 'Open']];
+	if (hasSampledOpens()) {
+		for (const [value, option] of Object.entries(SAMPLED_OPEN_PRESETS)) prices.push([value, option.label]);
+	}
+	if (supportsHistoricalPresets()) prices.push(['historical', 'Historical']);
+	for (const [kind, label, choices] of [['prices', 'Prices', prices],
 		['staking', 'Staking', [['flat', 'Flat 1u'], ['quarter-kelly', '¼ Kelly']]],
 		['metric', 'Rank by', [['roi', 'ROI'], ['profit', 'Profit']]]]) {
 		if (kind === 'metric') {
@@ -258,12 +340,15 @@ function appendPresetModeNote(container, prefix) {
 	note.setAttribute('role', 'status'); note.hidden = true;
 	const retry = document.createElement('button');
 	retry.type = 'button'; retry.className = 'dev-preset-retry'; retry.dataset.presetRetry = ''; retry.textContent = 'Retry opening presets'; retry.hidden = true;
-	retry.addEventListener('click', () => { ensureOpeningPresets({ retry: true }); refreshPresetViews(); });
+	retry.addEventListener('click', () => { ensurePresetSource(DEV_PRICE_SOURCE, { retry: true }); refreshPresetViews(); });
 	container.append(note, retry);
 }
 
 function presetProps(prop) {
 	const available = [...document.querySelectorAll('#prop-options input[type="checkbox"]')].map(input => input.value);
+	// The live 2+ pages already restrict the line. Their prop controls use the base stat.
+	if (PAGE === 'atgs2' && prop === '2+goals' && !available.includes(prop)) prop = 'atgs';
+	if (PAGE === 'dingers2' && prop === '2+hr' && !available.includes(prop)) prop = 'hr';
 	const match = /^(.*)team_total$/.exec(prop);
 	const desired = match && !available.includes(prop) ? [`${match[1]}away_total`, `${match[1]}home_total`] : [prop];
 	return available.length ? desired.filter(value => available.includes(value)) : desired;
@@ -579,6 +664,21 @@ function closeWeights() {
 }
 
 // Start preload logic
+function historicalPresetMatchesPage(prop) {
+	switch (PAGE) {
+		case 'atgs2': return prop === '2+goals';
+		case 'tds2': return prop === '2+td';
+		case 'dingers2': return prop === '2+hr';
+		case 'dingers': case 'recap': return prop === 'hr';
+		case 'nhl': return !['atgs', 'fgs', 'lgs'].includes(prop) && !prop.startsWith('goals_under_');
+		case 'nfl': return !['attd', 'no_td', '2+td', 'ftd', 'ltd'].includes(prop) && !prop.startsWith('tds_under_');
+		case 'ncaab': return ['spread', 'total', 'ml'].includes(prop);
+		case 'pts': return ['pts', 'reb', 'ast'].includes(prop);
+		case 'threes': return prop === '3ptm';
+		default: return true;
+	}
+}
+
 function getTopDevigs(bookArg = null) {
 	const list = [];
 	const source = getPresetRecordSource();
@@ -592,7 +692,6 @@ function getTopDevigs(bookArg = null) {
 		if (!devigs) continue;
 		for (const devigKey in devigs) {
 			const stats = devigs[devigKey]?.[DEV_WINDOW];
-			const resolved = presetRecordStats(DEV_PRICE_SOURCE === 'opening' && DEV_STAKING === 'quarter-kelly' && !source.kelly_available ? null : stats, DEV_STAKING, DEV_METRIC);
 			const parts = devigKey.split("-vs-");
 			const originalProp = parts[0] || devigKey;
 			const prop = SPORT === "nba" && originalProp === "1st pts" ? "fb" : originalProp;
@@ -608,7 +707,9 @@ function getTopDevigs(bookArg = null) {
 			if (PAGE == "fb" && prop !== "fb") continue;
 			if (PAGE == "nba" && prop === "fb") continue;
 			if (PAGE == "tds" && prop !== "attd") continue;
+			if (isHistoricalPreset() && !historicalPresetMatchesPage(prop)) continue;
 
+			const resolved = presetRecordStats(DEV_PRICE_SOURCE !== 'closing' && DEV_STAKING === 'quarter-kelly' && !source.kelly_available ? null : stats, DEV_STAKING, DEV_METRIC);
 			list.push({
 				method: METHOD || "",
 				book,
@@ -684,9 +785,8 @@ function renderPreloadsList(container, items, prop = "atgs") {
 	if (!items || items.length === 0) {
 		const empty = document.createElement('p');
 		empty.className = 'dev-picker-empty';
-		empty.textContent = DEV_PRICE_SOURCE === 'opening' && getPresetRecordSource().status !== 'ready'
-			? ['idle', 'loading'].includes(getPresetRecordSource().status) ? 'Loading opening presets…' : 'Opening presets unavailable.'
-			: `No ${prop.toUpperCase()} presets match this source.`;
+		empty.textContent = presetLoadMessage() || (isHistoricalPreset()
+			? 'No historical presets match this page and method.' : `No ${prop.toUpperCase()} presets match this source.`);
 		container.appendChild(empty);
 		return;
 	}

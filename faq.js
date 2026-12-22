@@ -65,6 +65,22 @@ const FAQ = [
 		answer: `<p>EV compares the estimated chance of winning with the offered payout and the amount at risk.</p><p class="faq-formula">EV = (win probability &times; net profit if you win) &minus; (loss probability &times; stake)</p><p>For a $100 stake at +150 with an estimated 45% win probability, the calculation is <strong>0.45 &times; $150 &minus; 0.55 &times; $100 = $12.50</strong>, or +12.5% EV. That is an expected return based on the estimate, not the result of an individual bet.</p>`
 	},
 	{
+		id: 'q-liquidity-ev', topic: 'odds-ev', q: 'Why do we check liquidity when looking for +EV bets?',
+		answer: `<p><strong>Liquidity tells you how much you can bet at a given price.</strong> We check it twice. When we estimate fair odds, we want to know how much money backs the prices we use. When we find an edge, we want to know how much of our stake can actually get that price.</p>
+		<p><strong>What are other people willing to bet?</strong> Say you can take Yes at +450 on a player to score. If $10 is available, someone is willing to risk $45 on No to win your $10. That&rsquo;s an open offer that can disappear before you bet. To see what people are willing to risk <em>on the player scoring</em>, look at the Yes orders waiting to be matched on the other side.</p>
+		<p><strong>Why does that matter for EV?</strong> Suppose you estimate a 20% chance of a goal, or fair odds of +400. You see +450, but only $10 is available there. The next $90 is at +350. What happens if you accept both prices to fill your stake?</p>
+		<div class="faq-market-example">
+			<p class="faq-market-demo-title"><strong>Choose a stake</strong><span>Example before fees &middot; 20% estimated win probability</span></p>
+			<div class="faq-market-size-options" role="group" aria-label="Example bet size"><button type="button" data-faq-stake="10" aria-pressed="true">$10</button><button type="button" data-faq-stake="20" aria-pressed="false">$20</button><button type="button" data-faq-stake="100" aria-pressed="false">$100</button></div>
+			<div role="status" aria-live="polite" aria-atomic="true">
+				<div class="faq-market-metrics"><div><span>Average odds</span><strong id="faq-fill-odds">+450</strong></div><div><span>Estimated EV</span><strong id="faq-fill-ev">+10%</strong></div></div>
+				<p class="faq-market-demo-note" id="faq-fill-breakdown">$10 at +450. Expected profit is $1.</p>
+			</div>
+		</div>
+		<p>At $100, the first $10 adds $1 in expected profit, but the other $90 costs $9 in expected losses. That leaves <strong>&minus;$8 in EV</strong>. You can set a minimum price and leave part of your order unfilled.</p>
+		<p><strong>When using an exchange to devig</strong>, check the money on both sides, how close the prices are, and whether the orders stick around. A $2 offer can move the displayed price just as much as a $200 offer. Even a large order can come from one person, so compare it with independent prices. See <a href="#q-prediction-liquidity">how liquidity affects confidence in fair odds</a>.</p>`
+	},
+	{
 		id: 'q-kelly-criterion', topic: 'odds-ev', q: 'What does the Kelly number mean?',
 		answer: `<p>Kelly sizing uses the estimated edge and available odds to calculate a stake size. A fractional Kelly setting scales that calculation: <strong>&frac14; Kelly</strong> uses one quarter of the full calculation.</p><p>Set your default fraction and unit size in <a href="profile.html">Profile &rarr; Betting preferences</a>. The Kelly controls on an odds page let you choose a page-specific fraction and switch between units and dollar amounts. Dollar amounts use your saved unit size.</p>`
 	},
@@ -196,6 +212,24 @@ for (const topic of FAQ_TOPICS) {
 	}
 	faqGroups.set(topic.id, group);
 	faqResults.append(group);
+}
+
+for (const button of document.querySelectorAll('[data-faq-stake]')) {
+	button.addEventListener('click', () => {
+		for (const option of button.parentElement.children) option.setAttribute('aria-pressed', String(option === button));
+		const stake = Number(button.dataset.faqStake);
+		const rest = stake - 10;
+		const win = 10 * 4.5 + rest * 3.5;
+		const profit = Math.round(0.2 * win - 0.8 * stake);
+		const ev = document.getElementById('faq-fill-ev');
+		document.getElementById('faq-fill-odds').textContent = '+' + Math.round(100 * win / stake);
+		ev.textContent = (profit > 0 ? '+' : '') + Math.round(100 * profit / stake) + '%';
+		ev.dataset.sign = profit < 0 ? 'negative' : profit === 0 ? 'neutral' : 'positive';
+		const fills = '$10 at +450' + (rest ? ' and $' + rest + ' at +350' : '');
+		const result = profit === 0 ? 'Break-even before fees.' :
+			'Expected ' + (profit > 0 ? 'profit' : 'loss') + ' is $' + Math.abs(profit) + '.';
+		document.getElementById('faq-fill-breakdown').textContent = fills + '. ' + result;
+	});
 }
 
 // This illustration changes size only; the quotes and devig estimate stay fixed.

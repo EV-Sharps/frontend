@@ -963,7 +963,12 @@ function collegeCardMatchup(row, images) {
 		const name = escapeHtml(school);
 		return `<span class="college-card-team"><span aria-hidden="true">${images[i]}</span>${i === side ? `<strong>${name}</strong>` : `<span>${name}</span>`}</span>`;
 	});
-	return `<div class="card-row college-card-matchup">${teams[0]} <span>@</span> ${teams[1]}</div>`;
+	const { gameStart } = watchTiming({ game: row.game, gameId: row.gameId, gameStart: row.gameStart, start: row.start });
+	const start = gameStart ? new Date(gameStart) : null;
+	const time = start ? `<time datetime="${start.toISOString()}">${start.toLocaleTimeString('en-US', {
+		timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit'
+	})} ET</time>` : '';
+	return `<div class="card-row college-card-matchup"><span class="college-card-schools">${teams[0]} <span>@</span> ${teams[1]}</span>${time}</div>`;
 }
 
 function updateExistingCard(card, rowData) {

@@ -1291,7 +1291,7 @@ function openRecordInfo(event) {
 				<div class="record-info-formula">ROI = net profit &divide; total units staked &times; 100</div>
 				<p>For example, +12 units of profit from 100 bets is +12% ROI.</p>
 				<h3>History and settings</h3>
-				<p>This column uses the published historical sample and flat 1-unit stakes. The preset record window, Close/Open and Kelly controls do not change it.</p>
+				<p>This column uses the published historical sample and flat 1-unit stakes. The preset record window, price source and Kelly controls do not change it.</p>
 				<h3>Why is there a dash?</h3>
 				<p>There is no matching history, the odds or EV are outside the supported range, or devig books are excluded. Coverage is currently +100 to +3000 odds and 0% to 30% EV, where history is available.</p>
 			</div>`;
@@ -7081,29 +7081,46 @@ async function initDevPicker(data) {
 			revealHorizontalControl(picker, buttons[next]);
 		});
 		section.appendChild(picker);
+		const history = document.createElement('span');
+		history.id = 'dev-historical-window';
+		history.className = 'dev-chip-context';
+		history.style.flexBasis = '100%';
+		history.hidden = true;
+		section.appendChild(history);
 		appendPresetModeNote(section, 'dev-preset');
 	}
 	initMobileOddsChrome();
-	document.getElementById('dev-window-select').value = DEV_WINDOW;
+	const windowSelect = document.getElementById('dev-window-select');
+	windowSelect.value = DEV_WINDOW;
 	syncPresetModeControls();
-	if (DEV_PRICE_SOURCE === 'opening' && getPresetRecordSource().status === 'idle') ensureOpeningPresets();
+	if (getPresetRecordSource().status === 'idle') ensurePresetSource();
+	const source = getPresetRecordSource();
+	const historical = isHistoricalPreset();
+	const history = document.getElementById('dev-historical-window');
+	history.hidden = !historical || source.status !== 'ready';
+	history.textContent = history.hidden ? '' : historicalPresetDescription(source);
+	// Leave enough room for "Historical" at desktop and mobile widths.
+	windowSelect.closest('.dev-picker-col').style.gridTemplateColumns = historical
+		? 'minmax(76px, 1fr) minmax(92px, 1fr) minmax(82px, 1fr)' : '';
 	const updated = document.getElementById('dev-record-upd');
 	updated.textContent = '';
-	const recordUpdated = getPresetRecordSource().updated;
-	if (recordUpdated) {
+	const recordUpdated = source.updated;
+	if (historical && source.window) {
+		updated.textContent = `Through ${source.window.end}`;
+	} else if (recordUpdated) {
 		const date = new Date(recordUpdated);
 		if (!Number.isNaN(date.getTime())) updated.textContent = `Updated ${date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
 	}
-	document.getElementById('dev-window-select').title = ['Record window', updated.textContent].filter(Boolean).join(' · ');
-	document.getElementById('dev-window-select').setAttribute('aria-describedby', 'dev-record-upd');
+	windowSelect.querySelector('[value="SZN"]').title = historical ? 'Season containing the last historical date' : 'Current season';
+	windowSelect.title = ['Record window', updated.textContent].filter(Boolean).join(' · ');
+	windowSelect.setAttribute('aria-describedby', 'dev-record-upd');
 	picker.replaceChildren();
 	if (hidden) hidden.innerHTML = '';
 	if (!Array.isArray(data) || !data.length) {
 		const empty = document.createElement('span');
 		empty.className = 'dev-picker-empty';
-		empty.textContent = DEV_PRICE_SOURCE === 'opening' && getPresetRecordSource().status !== 'ready'
-			? ['idle', 'loading'].includes(getPresetRecordSource().status) ? 'Loading opening presets…' : 'Opening presets unavailable.'
-			: 'No presets for these books. Use the Devig button to choose a mix.';
+		empty.textContent = presetLoadMessage() || (historical ? 'No historical presets match these books and filters.'
+			: 'No presets for these books. Use the Devig button to choose a mix.');
 		picker.appendChild(empty);
 		return;
 	}
@@ -7115,7 +7132,7 @@ async function initDevPicker(data) {
 		if (PAGE === 'nba' && ['fb', '1st pts'].includes(prop)) continue;
 		if (PAGE === 'threes' && prop !== '3ptm') continue;
 		if (PAGE === 'pts' && !['pts', 'reb', 'ast'].includes(prop)) continue;
-		if (['dingers', 'dingers2', 'recap'].includes(PAGE) && prop !== 'hr') continue;
+		if (['dingers', 'dingers2', 'recap'].includes(PAGE) && prop !== (historical && PAGE === 'dingers2' ? '2+hr' : 'hr')) continue;
 		if (PAGE === 'mlb' && prop === 'hr') continue;
 		if (PAGE === 'strikeouts' && prop !== 'k') continue;
 

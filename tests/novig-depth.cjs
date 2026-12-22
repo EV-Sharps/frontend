@@ -333,3 +333,15 @@ test('fourteen-minute scorer depth remains available with its original timestamp
   Object.assign(f.entry,{updated:stamp(-900001),expires_at:stamp(1)});
   assert.equal(depth.inspect(f.row,f.payload,{now:NOW}).available,false);
 });
+
+test('Novig catalog fallback labels the available price without promising a full ladder', () => {
+  const {row, entry, payload} = fixture();
+  entry.sides.forEach(side => { side.truncated = true; side.orders = side.orders.slice(0, 1); });
+  const result = depth.inspect(row, payload, {now: NOW});
+  assert.match(depth.renderPreview(result, row), /Best price only/);
+  for (const mode of ['available', 'resting']) {
+    const html = depth.renderResult(result, mode);
+    assert.match(html, /Best price only/);
+    assert.doesNotMatch(html, /top 20|total available/i);
+  }
+});

@@ -228,8 +228,10 @@ def main():
                 state['payload'] = fixture(legacy=True)
                 page.reload(wait_until='networkidle')
                 expect(page.locator('#price-source')).to_have_value('archive')
-                assert page.locator('#price-source option[value="opening"]').evaluate('(option) => option.disabled')
-                expect(page.locator('#price-source-note')).to_contain_text(re.compile('rebuil[dt]|unavailable|not available|not include|older', re.I))
+                # The independent sampled opener remains selectable. It cannot
+                # replace the missing captured prices in a legacy archive.
+                expect(page.locator('#price-source option[value="opening"]')).to_have_js_property('disabled', False)
+                expect(page.locator('#price-source-note')).to_contain_text('Captured opens are unavailable')
                 page.select_option('#market-filter', 'atgs')
                 page.locator('#staking-flat').click()
                 expect(page.locator('#summary-roi')).to_have_text('+15.00%')
@@ -240,7 +242,12 @@ def main():
                 download.value.save_as(target)
                 legacy_rows = list(csv.DictReader(StringIO(target.read_text(encoding='utf-8-sig'))))
                 assert all(row['price_source'] == 'archive' for row in legacy_rows)
-                print('PASS legacy reports disable opening and export honest archive labels')
+                page.select_option('#price-source', 'opening')
+                expect(page.locator('#checkpoint-filter')).to_have_value('strategyopen')
+                expect(page.locator('#checkpoint-filter option[value="captured"]')).to_have_count(0)
+                expect(page.locator('#request-status')).to_contain_text('unavailable')
+                expect(page.locator('#report-content')).to_be_hidden()
+                print('PASS legacy reports label archives honestly and cannot substitute captured or sampled prices')
 
                 assert not errors, errors
                 context.close()

@@ -328,7 +328,8 @@ test('NFL validation requires matching sport and keeps ATTD separate from other 
 
 test('sport query only accepts supported sport values and defaults to NHL', () => {
   assert.equal(sportFromSearch('?sport=nfl&preview=1'), 'nfl');
-  for (const search of ['', '?sport=nhl', '?sport=mlb', '?sport=nfl%26evil=1']) assert.equal(sportFromSearch(search), 'nhl');
+  for (const league of ['mlb', 'ncaab']) assert.equal(sportFromSearch('?sport=' + league), league);
+  for (const search of ['', '?sport=nhl', '?sport=ncaaf', '?sport=nfl%26evil=1']) assert.equal(sportFromSearch(search), 'nhl');
 });
 
 test('presets use Eastern calendar dates, not UTC or the report end date', () => {

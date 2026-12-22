@@ -1729,11 +1729,17 @@ html.odds-app #app > main { min-height: 0; }
 	background-color: #2a2a2a;
 }
 .college-card-matchup {
+	flex-wrap: wrap;
+	row-gap: 3px;
+}
+.college-card-matchup time { font-size: 11px; white-space: nowrap; opacity: .8; }
+.college-card-matchup, .college-card-schools {
 	display: flex;
+	min-width: 0;
 	font-weight: normal;
 	align-items: center;
 	justify-content: center;
-	gap: 8px;
+	column-gap: 8px;
 	font-size: 13px;
 	line-height: 1.25;
 }
@@ -1746,7 +1752,7 @@ html.odds-app #app > main { min-height: 0; }
 }
 .college-card-team:first-child { text-align: right; }
 .college-card-team:last-child { flex-direction: row-reverse; }
-.college-card-team > span:not([aria-hidden]), .college-card-matchup > span:nth-child(2) { opacity: .85; }
+.college-card-team > span:not([aria-hidden]), .college-card-schools > span:nth-child(2) { opacity: .85; }
 .college-card-team > [aria-hidden] { display: flex; flex: none; }
 .data-card .college-card-team .game-img { width: 18px; height: 18px; object-fit: contain; }
 .player-content-stack {

@@ -91,12 +91,15 @@ def main():
         state.update(auth='pending', chunked=True, requests=[])
         page.goto(f'{ORIGIN}/devig-results.html')
         expect(page.locator('#summary-profit')).to_have_text('+8.70u')
-        assert len(state['requests']) == 1 + len(CHUNKS['parts'])
-        assert {request['part'] for request in state['requests'][1:]} == set(CHUNKS['parts'])
+        archive_parts = {part['dataset'] for part in CHUNKS['manifest']['parts'] if part['source'] == 'archive'}
+        assert len(state['requests']) == 1 + len(archive_parts)
+        assert {request['part'] for request in state['requests'][1:]} == archive_parts
         assert all(request['auth'] is None for request in state['requests'])
         page.select_option('#price-source', 'opening')
         expect(page.locator('#price-source')).to_have_value('opening')
         expect(page.locator('#summary-profit')).to_have_text('+8.70u')
+        assert len(state['requests']) == 1 + len(CHUNKS['parts'])
+        assert {request['part'] for request in state['requests'][1:]} == set(CHUNKS['parts'])
         page.select_option('#date-preset', 'published')
         before = len(state['requests'])
         page.evaluate("window.authChanged('SIGNED_OUT', null)")

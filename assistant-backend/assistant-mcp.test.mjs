@@ -277,9 +277,60 @@ async function until(condition) {
   for (let i = 0; i < 300; i++) { if (condition()) return; await delay(10); }
   assert.fail('Condition did not become true');
 }
+test('a blocked membership check cannot hold the socket beyond the request deadline', async t => {
+  const warnings = [], fixture = membership();
+  let release, signal;
+  const gate = new Promise(resolve => { release = resolve; });
+  const from = fixture.supabase.from;
+  fixture.supabase.from = table => ({
+    ...from(table),
+    abortSignal(s) { signal = s; return this; },
+    async single() { await gate; return { data: { tier: 'sharp' } }; },
+  });
+  const f = await serve(t, { supabase: fixture.supabase, requestTimeoutMs: 200,
+    logger: { warn: (tag, data) => warnings.push({ tag, ...data }) } });
+  const body = { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} };
+  try {
+    const response = await f.request('/mcp', { ...rpc(body, await token()), signal: AbortSignal.timeout(2500) });
+    assert.equal(response.status, 504);
+    assert.match((await response.json()).error, /timed out/);
+    assert.equal(signal.aborted, true);
+  } finally { release(); }
+  await delay(10);
+  assert.equal(warnings.length, 1);
+  assert.equal(warnings[0].tag, 'assistant_mcp_request');
+  assert.equal(warnings[0].phase, 'membership');
+  assert.equal(warnings[0].outcome, 'timeout');
+  assert.equal(warnings[0].status, 504);
+  assert.equal(f.connector.stats().active, 0);
+});
+
+test('logs separate discovery, rejected tokens and successful calls without sensitive input', async t => {
+  const events = [];
+  const f = await serve(t, { env: { ...env, ASSISTANT_MCP_LOG_REQUESTS: 'true' },
+    logger: { info: (_, data) => events.push(data) } });
+  const access = await token();
+  const body = { jsonrpc: '2.0', id: 'private-request', method: 'tools/call',
+    params: { name: 'search_props', arguments: { sport: 'nba', player: 'private-player' } } };
+  for (const [credential, expected] of [[null, 401], ['private-token', 401], [access, 200]]) {
+    const init = rpc(body, credential);
+    if (!credential) delete init.headers.Authorization;
+    init.headers['User-Agent'] = 'codex-mcp-client/private-version';
+    const response = await f.request('/mcp', init);
+    assert.equal(response.status, expected);
+    await response.text();
+  }
+  assert.deepEqual(events.map(item => [item.phase, item.status]), [
+    ['credentials', 401], ['token_verification', 401], ['stream', 200],
+  ]);
+  assert.ok(events.every(item => item.client === 'codex' && item.outcome === 'completed'));
+  assert.equal(events[2].rpc, 'tools/call');
+  for (const secret of ['private-', access, userA]) assert.ok(!JSON.stringify(events).includes(secret));
+});
+
 test('disconnect and deadline abort tool work and release the member slot', async t => {
-  const signals = [];
-  const f = await serve(t, { requestTimeoutMs: 150, dataService: {
+  const signals = [], events = [];
+  const f = await serve(t, { requestTimeoutMs: 300, logger: { warn: (_, data) => events.push(data) }, dataService: {
     readOdds: ({ signal }) => new Promise((resolve, reject) => {
       signals.push(signal); signal.addEventListener('abort', () => reject(signal.reason), { once: true });
     }),
@@ -290,9 +341,16 @@ test('disconnect and deadline abort tool work and release the member slot', asyn
   await until(() => signals.length === 1); controller.abort(); await first;
   await until(() => f.connector.stats().active === 0);
   assert.equal(signals[0].aborted, true);
-  await f.request('/mcp', rpc(body, access)).then(r => r.text()).catch(() => null);
+  const timedOut = await f.request('/mcp', { ...rpc(body, access), signal: AbortSignal.timeout(2500) });
+  assert.equal(timedOut.status, 504);
+  assert.match(timedOut.headers.get('content-type'), /application\/json/);
+  assert.match((await timedOut.json()).error, /timed out/);
   await until(() => f.connector.stats().active === 0);
   assert.equal(signals[1].aborted, true);
+  assert.deepEqual(events.map(item => [item.outcome, item.status]), [
+    ['disconnected', null], ['timeout', 504],
+  ]);
+  assert.equal(events[1].phase, 'first_byte');
   assert.deepEqual(f.connector.stats(), { active: 0, waiting: 0, users: 0 });
 });
 test('queued requests recheck membership before accessing data', async t => {

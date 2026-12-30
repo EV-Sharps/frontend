@@ -398,8 +398,21 @@ the hook as security invoker; no role membership or user-access changes are need
 
 The connector tests verify sixteen tools using a real MCP client and locally
 signed test tokens; they do not verify the live Supabase signing key or hook.
-For live request statuses, temporarily enable `ASSISTANT_MCP_LOG_REQUESTS=true`
-in Railway. Logs contain status, duration and queue counts, never bearer tokens.
+In the Railway API service's deployment logs, filter for `assistant_mcp_request`.
+Timeouts, disconnects, stream failures and server errors log automatically.
+Temporarily set `ASSISTANT_MCP_LOG_REQUESTS=true` to also see completed calls
+and 401 challenges. The log includes a client category, operation, phase,
+duration and queue counts. It omits raw headers, user IDs, tokens and arguments.
+
+- A 401 in `credentials` can be the normal initial challenge. Look for a retry.
+  A 401 in `token_verification` or `client_registration` rejects a supplied token.
+- `membership` is the Sharp profile check. `queue` waits for a free slot.
+  `dispatch` runs the MCP handler. `first_byte` waits for its stream to produce data.
+- `outcome=disconnected` means the connection closed before completion.
+  Status is null until headers are sent. An interrupted stream can already have
+  sent 200, so check the outcome as well.
+- At the 60-second deadline the endpoint sends 504 if no headers have been
+  sent, or closes an in-progress stream. The timer needs a responsive event loop.
 
 References: [Supabase signing keys](https://supabase.com/docs/guides/auth/signing-keys),
 [ChatGPT connection and refresh](https://developers.openai.com/plugins/deploy/connect-chatgpt).

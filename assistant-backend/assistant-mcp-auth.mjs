@@ -76,9 +76,10 @@ export function createConnectorAuth({ config, supabase, keySet = createRemoteJWK
   }
   return {
     requireMember, clientAllowed,
-    async authenticate(header, signal) {
+    async authenticate(header, signal, stage) {
       const token = bearerToken(header);
       if (!token) throw new ConnectorError(401, 'Connect your EV Sharps account to continue.');
+      stage?.('token_verification');
       let claims;
       try {
         ({ payload: claims } = await jwtVerify(token, keySet, { issuer: config.issuer, audience: config.resource,
@@ -89,7 +90,11 @@ export function createConnectorAuth({ config, supabase, keySet = createRemoteJWK
           || claims.exp - claims.iat > 300
           || claims.is_anonymous !== false) throw new Error('Wrong token purpose');
       } catch { throw new ConnectorError(401, 'Reconnect your EV Sharps account to continue.'); }
+      signal?.throwIfAborted();
+      stage?.('client_registration');
       if (!await clientAllowed(claims.client_id, signal)) throw new ConnectorError(401, 'Reconnect your EV Sharps account to continue.');
+      signal?.throwIfAborted();
+      stage?.('membership');
       await requireMember(claims.sub, signal);
       return { userId: claims.sub, clientId: claims.client_id, expiresAt: claims.exp };
     },

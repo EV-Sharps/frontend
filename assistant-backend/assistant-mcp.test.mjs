@@ -173,6 +173,23 @@ test('discovery and authentication challenge use configured URLs; origin checks 
   assert.equal((await f.request('/api/assistant/mcp/access?client_id=unknown', { headers: { Authorization: 'Bearer website-session' } })).status, 403);
   assert.equal((await f.request('/api/assistant/mcp/access?client_id=chatgpt', { headers: { Authorization: 'Bearer website-session', Origin: 'https://www.evsharps.com' } })).status, 200);
 });
+test('MCP discovery requests sign-in without reporting a rejected token until one is supplied', async t => {
+  const f = await serve(t);
+  const list = { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} };
+  const initial = rpc(list);
+  delete initial.headers.Authorization;
+  const challenge = await f.request('/mcp', initial);
+  assert.equal(challenge.status, 401);
+  const prefix = `Bearer resource_metadata="${config.metadataUrl}"`;
+  assert.equal(challenge.headers.get('www-authenticate'), `${prefix}, scope="openid"`);
+  const expired = await f.request('/mcp', rpc(list, await token({ exp: 1 })));
+  assert.equal(expired.status, 401);
+  assert.equal(expired.headers.get('www-authenticate'), `${prefix}, error="invalid_token"`);
+  assert.equal(f.lookups.length, 0);
+  const authenticated = await f.request('/mcp', rpc(list, await token()));
+  assert.equal(authenticated.status, 200);
+  assert.match(await authenticated.text(), /"name":"get_data_status"/);
+});
 test('real remote MCP client discovers sixteen read-only tools and calls the shared data tools', async t => {
   const f = await serve(t), access = await token();
   const client = new Client({ name: 'connector-test', version: '1.0.0' });
@@ -288,7 +305,7 @@ test('a blocked membership check cannot hold the socket beyond the request deadl
     async single() { await gate; return { data: { tier: 'sharp' } }; },
   });
   const f = await serve(t, { supabase: fixture.supabase, requestTimeoutMs: 200,
-    logger: { warn: (tag, data) => warnings.push({ tag, ...data }) } });
+    logger: { warn: line => warnings.push(JSON.parse(line)) } });
   const body = { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} };
   try {
     const response = await f.request('/mcp', { ...rpc(body, await token()), signal: AbortSignal.timeout(2500) });
@@ -298,17 +315,18 @@ test('a blocked membership check cannot hold the socket beyond the request deadl
   } finally { release(); }
   await delay(10);
   assert.equal(warnings.length, 1);
-  assert.equal(warnings[0].tag, 'assistant_mcp_request');
+  assert.equal(warnings[0].message, 'assistant_mcp_request');
+  assert.equal(warnings[0].level, 'warn');
   assert.equal(warnings[0].phase, 'membership');
   assert.equal(warnings[0].outcome, 'timeout');
   assert.equal(warnings[0].status, 504);
   assert.equal(f.connector.stats().active, 0);
 });
 
-test('logs separate discovery, rejected tokens and successful calls without sensitive input', async t => {
-  const events = [];
+test('each discovery, rejected token and successful call emits one safe JSON log line', async t => {
+  const lines = [];
   const f = await serve(t, { env: { ...env, ASSISTANT_MCP_LOG_REQUESTS: 'true' },
-    logger: { info: (_, data) => events.push(data) } });
+    logger: { info: (...args) => lines.push(args) } });
   const access = await token();
   const body = { jsonrpc: '2.0', id: 'private-request', method: 'tools/call',
     params: { name: 'search_props', arguments: { sport: 'nba', player: 'private-player' } } };
@@ -320,6 +338,12 @@ test('logs separate discovery, rejected tokens and successful calls without sens
     assert.equal(response.status, expected);
     await response.text();
   }
+  const events = lines.map(args => {
+    assert.equal(args.length, 1);
+    assert.doesNotMatch(args[0], /[\r\n]/);
+    return JSON.parse(args[0]);
+  });
+  assert.ok(events.every(item => item.message === 'assistant_mcp_request' && item.level === 'info'));
   assert.deepEqual(events.map(item => [item.phase, item.status]), [
     ['credentials', 401], ['token_verification', 401], ['stream', 200],
   ]);
@@ -330,7 +354,7 @@ test('logs separate discovery, rejected tokens and successful calls without sens
 
 test('disconnect and deadline abort tool work and release the member slot', async t => {
   const signals = [], events = [];
-  const f = await serve(t, { requestTimeoutMs: 300, logger: { warn: (_, data) => events.push(data) }, dataService: {
+  const f = await serve(t, { requestTimeoutMs: 300, logger: { warn: line => events.push(JSON.parse(line)) }, dataService: {
     readOdds: ({ signal }) => new Promise((resolve, reject) => {
       signals.push(signal); signal.addEventListener('abort', () => reject(signal.reason), { once: true });
     }),

@@ -35,6 +35,15 @@ test('team latest published week can retain W1 until that team plays W2', () => 
 	const current = { usage: { ...sample.usage, latest_week: 2 } };
 	assert.equal(usage.latest(current, usage.specs[4]), null);
 });
+test('snap bars end at the latest team week and preserve player gaps and the full tooltip', () => {
+	const row = { usage: { year: 2026, weeks: [11, 12, 13, 14, 15, 16, 17], latest_week: 16,
+		snaps: { pct: ['9%', '74%', '70%', null, '65%', '60%', null] } } };
+	const html = usage.render(row, usage.snapSpec);
+	assert.match(html, /W11: 9%; W12: 74%; W13: 70%; W14: -; W15: 65%; W16: 60%; W17: -/);
+	assert.deepEqual([...html.matchAll(/height:(\d+)%/g)].map(match => match[1]), ['74', '70', '0', '65', '60']);
+	assert.equal((html.match(/snap-history-bar missing/g) || []).length, 1);
+	assert.match(html, /snap-history-bar latest" style="height:60%"/);
+});
 test('zero counts and zero percentages remain actual zeros', () => {
 	assert.match(usage.render(sample, usage.specs[1]), /<strong>0<\/strong>/);
 	assert.match(usage.render(sample, usage.specs[3]), /<strong>0%<\/strong>/);

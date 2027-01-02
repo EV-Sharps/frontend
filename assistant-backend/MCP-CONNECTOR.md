@@ -315,7 +315,11 @@ variable changes; they do not update an already-running deployment by themselves
 
 Once active, `GET /.well-known/oauth-protected-resource/mcp` must return JSON
 with status 200. An unauthenticated request to `/mcp` must return 401 with
-`WWW-Authenticate`, pointing to that metadata. If both return 404, the flag is
+`WWW-Authenticate`, pointing to that metadata. A first request without a bearer
+token gets `scope="openid"`. A rejected bearer token gets `error="invalid_token"`.
+When checking a refresh, look for an authenticated `tools/list` returning 200
+in the same time window. A 401 at `credentials` alone only shows that the request
+had no usable bearer credential. If both discovery checks return 404, the flag is
 off or the deployment does not have the registered routes. An empty client ID
 list or invalid enabled configuration fails startup; check deployment logs.
 
@@ -403,6 +407,24 @@ Timeouts, disconnects, stream failures and server errors log automatically.
 Temporarily set `ASSISTANT_MCP_LOG_REQUESTS=true` to also see completed calls
 and 401 challenges. The log includes a client category, operation, phase,
 duration and queue counts. It omits raw headers, user IDs, tokens and arguments.
+
+In Railway Observability, use this RailQL query on existing HTTP logs to hide
+Claude's HTTP 200 responses and keep other clients and non-200 responses.
+
+```text
+http{service=api path=/mcp method=POST -(client_ua=~Claude* http_status=200)}
+```
+
+New deployments write one JSON line per request. To retain interrupted streams
+even when headers already went out with status 200, use the application logs.
+
+```text
+logs{service=api "assistant_mcp_request" -(@client=claude @status=200 @outcome=completed)}
+```
+
+Use `@rpc="tools/list"` for discovery or `@rpc="tools/call"` for execution.
+Requests rejected before body parsing have no RPC label. The client label is
+derived from the user agent, so keep `other` when diagnosing an unfamiliar app.
 
 - A 401 in `credentials` can be the normal initial challenge. Look for a retry.
   A 401 in `token_verification` or `client_registration` rejects a supplied token.

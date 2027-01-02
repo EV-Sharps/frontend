@@ -5,7 +5,7 @@ import { createAssistantMcpServer } from './assistant-tools.mjs';
 import { createAssistantDataService } from './assistant-data.mjs';
 import { createPresetReader } from './assistant-records.mjs';
 import { createAssistantQueue } from './assistant-queue.mjs';
-import { ConnectorError, connectorConfig, createConnectorAuth, createConnectorLimiter } from './assistant-mcp-auth.mjs';
+import { bearerToken, ConnectorError, connectorConfig, createConnectorAuth, createConnectorLimiter } from './assistant-mcp-auth.mjs';
 
 export function registerAssistantMcpRoutes(app, { supabase, getEV, getSnapshotMetadata, json, movement, marketServices,
   site = 'https://evsharps.com', env = process.env, fetchImpl = fetch, logger = console,
@@ -41,7 +41,12 @@ export function registerAssistantMcpRoutes(app, { supabase, getEV, getSnapshotMe
   function fail(res, error) {
     if (res.headersSent || res.destroyed || res.writableEnded) return;
     const status = [400, 401, 403, 413, 429, 503, 504].includes(error.status) ? error.status : 503;
-    if (status === 401) res.set('WWW-Authenticate', `Bearer resource_metadata="${config.metadataUrl}", error="invalid_token"`);
+    if (status === 401) {
+      // A client's initial MCP discovery request has no token to invalidate (RFC 6750 §3.1).
+      const discovery = res.locals.mcp && !bearerToken(res.req.headers.authorization);
+      const detail = discovery ? `scope="${metadata.scopes_supported.join(' ')}"` : 'error="invalid_token"';
+      res.set('WWW-Authenticate', `Bearer resource_metadata="${config.metadataUrl}", ${detail}`);
+    }
     if (status === 429 || status === 503) res.set('Retry-After', status === 429 ? '60' : '5');
     res.status(status).json({ error: error instanceof ConnectorError ? error.message : 'The connector is temporarily unavailable. Try again shortly.' });
   }
@@ -170,10 +175,13 @@ export function registerAssistantMcpRoutes(app, { supabase, getEV, getSnapshotMe
     const rpc = ['initialize', 'tools/list', 'tools/call', 'notifications/initialized'].includes(req.body?.method)
       ? req.body.method : null;
     const now = Date.now();
-    logger[abnormal ? 'warn' : 'info']?.('assistant_mcp_request', {
-      client, rpc, outcome, status: res.headersSent ? res.statusCode : null,
-      phase: state.phase, phase_ms: now - state.phaseStarted, duration_ms: now - state.started, ...queue.stats(),
-    });
+    // Railway parses structured fields only when the entire event is on one line.
+    const level = abnormal ? 'warn' : 'info';
+    logger[level]?.(JSON.stringify({
+      message: 'assistant_mcp_request', level, client, rpc, outcome,
+      status: res.headersSent ? res.statusCode : null, phase: state.phase,
+      phase_ms: now - state.phaseStarted, duration_ms: now - state.started, ...queue.stats(),
+    }));
   }
   return { enabled: true, close: () => handler.close(), stats: queue.stats };
 }

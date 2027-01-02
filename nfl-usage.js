@@ -53,8 +53,11 @@
 		const description = `${season}${spec.label}. ${spec.description} ${history || "No data"}`;
 		const percent = isPercent(spec);
 		const max = percent ? 100 : Math.max(1, ...values.map(item => item.value ?? 0));
-		const bars = values.length > 1 && values.some(item => item.value != null)
-			? `<span class="snap-history" aria-hidden="true">${values.slice(-5).map(item =>
+		// Other teams may already have a newer week. Keep this team's last five
+		// slots, including missing values for a player in a published week.
+		const recent = (last ? values.filter(item => item.week <= last.week) : values).slice(-5);
+		const bars = recent.length > 1 && recent.some(item => item.value != null)
+			? `<span class="snap-history" aria-hidden="true">${recent.map(item =>
 				`<span class="snap-history-bar${item.week === last?.week ? " latest" : ""}${item.value == null ? " missing" : ""}" style="height:${item.value == null ? 0 : 100 * item.value / max}%"></span>`
 			).join("")}</span>` : "";
 		return `<span class="snap-share${row?.blurred ? " blurred" : ""}"${row?.blurred ? "" : ` title="${escape(description)}"`}><span class="nfl-usage-summary"><strong>${valueLabel(last?.value, spec)}</strong>${last ? `<small>W${last.week}</small>` : ""}</span>${bars}</span>`;
